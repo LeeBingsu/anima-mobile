@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
@@ -33,13 +34,17 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,10 +68,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,8 +85,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun HistoryScreen(vm: MainViewModel, grid: LazyGridState, onBack: () -> Unit, onOpen: (HistoryEntry) -> Unit) {
-    val entries by vm.history.collectAsStateWithLifecycle()
+fun HistoryScreen(
+    vm: MainViewModel, grid: LazyGridState, filter: HistoryFilter, onFilter: (HistoryFilter) -> Unit, onBack: () -> Unit, onOpen: (HistoryEntry) -> Unit,
+) {
+    val everything by vm.history.collectAsStateWithLifecycle()
+    val entries = remember(everything, filter) { everything.filter(filter::shows) }
     /** 고른 그림의 id. 고르는 중이 아니면 null */
     var picked by rememberSaveable { mutableStateOf<Set<String>?>(null) }
     var confirming by remember { mutableStateOf(false) }
@@ -98,9 +109,12 @@ fun HistoryScreen(vm: MainViewModel, grid: LazyGridState, onBack: () -> Unit, on
                 )
             })
         }
+        if (everything.isNotEmpty() && picked == null) FilterRow(filter, onFilter)
         if (entries.isEmpty()) {
             Box(Modifier.fillMaxSize(), Alignment.Center) {
-                Text("만든 그림이 여기에 모입니다", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (everything.isEmpty()) "만든 그림이 여기에 모입니다" else if (filter.query.isBlank()) "즐겨찾기한 그림이 없습니다" else "찾는 그림이 없습니다",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             return
         }
@@ -134,6 +148,14 @@ fun HistoryScreen(vm: MainViewModel, grid: LazyGridState, onBack: () -> Unit, on
                             .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                     ) {
                         image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                        if (entry.favorite) {
+                            Icon(
+                                painterResource(R.drawable.ic_star_on), "즐겨찾기",
+                                Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f))
+                                    .padding(3.dp).size(18.dp),
+                                MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         if (picking) PickMark(on)
                     }
                     Text(
@@ -159,6 +181,33 @@ fun HistoryScreen(vm: MainViewModel, grid: LazyGridState, onBack: () -> Unit, on
     }
     if (confirming) {
         DeleteDialog(chosen.size, onDelete = { confirming = false; vm.delete(chosen); picked = null }, onDismiss = { confirming = false })
+    }
+}
+
+/** 이전 결과에서 보여 줄 것 */
+data class HistoryFilter(val query: String = "", val favorites: Boolean = false) {
+    fun shows(entry: HistoryEntry) = (!favorites || entry.favorite) && (query.isBlank() || entry.matches(query))
+}
+
+@Composable
+private fun FilterRow(filter: HistoryFilter, onFilter: (HistoryFilter) -> Unit) {
+    val focus = LocalFocusManager.current
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 10.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+        OutlinedTextField(
+            filter.query, { onFilter(filter.copy(query = it)) }, Modifier.weight(1f).testTag("search").semantics { contentDescription = "프롬프트로 찾기" },
+            placeholder = { Text("프롬프트나 시드로 찾기") }, leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+            trailingIcon = if (filter.query.isEmpty()) null else ({
+                IconButton({ onFilter(filter.copy(query = "")) }) { Icon(painterResource(R.drawable.ic_close), "지우기") }
+            }),
+            singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            shape = MaterialTheme.shapes.small, colors = fieldColors(),
+        )
+        IconButton({ onFilter(filter.copy(favorites = !filter.favorites)) }, Modifier.semantics { selected = filter.favorites }.testTag("onlyFavorites")) {
+            Icon(
+                painterResource(if (filter.favorites) R.drawable.ic_star_on else R.drawable.ic_star), "즐겨찾기만 보기",
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
     }
 }
 
@@ -230,7 +279,17 @@ private fun DetailPage(vm: MainViewModel, entry: HistoryEntry, onOriginal: () ->
         val ratio = maxOf(entry.width.toFloat() / entry.height, screen.screenWidthDp / maxPictureHeight().value)
         Box(Modifier.fillMaxWidth().aspectRatio(ratio)) { ZoomableImage(vm, entry) }
         Column(Modifier.padding(horizontal = 16.dp)) {
-            ResultActions(vm, entry)
+            val caps = (vm.caps.collectAsStateWithLifecycle().value as? CapsState.Ready)?.caps
+            ResultActions(vm, entry) {
+                if (caps?.refModes?.isNotEmpty() == true) TextAction("참조로 쓰기", { vm.useAsReference(entry) }, Modifier.testTag("asReference"))
+                Spacer(Modifier.weight(1f))
+                IconButton({ vm.setFavorite(entry, !entry.favorite) }, Modifier.testTag("favorite")) {
+                    Icon(
+                        painterResource(if (entry.favorite) R.drawable.ic_star_on else R.drawable.ic_star),
+                        if (entry.favorite) "즐겨찾기 해제" else "즐겨찾기", tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             Details(entry, onOriginal)
         }
     }

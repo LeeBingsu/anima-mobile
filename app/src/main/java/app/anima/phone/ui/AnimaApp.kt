@@ -30,16 +30,30 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.anima.phone.gen.GenState
 import kotlinx.coroutines.flow.collectLatest
 
-/** 만들기 → 이전 결과 → 한 장 보기, 만들기 → 라이선스 → 전문, 만들기 → 설정 */
+/** 만들기 → 이전 결과 → 한 장 보기, 만들기 → 라이선스 → 전문, 만들기 → 설정 → 내 와일드카드, 만들기 → 프리셋, 만들기 → 크게 쓰기 */
 @Composable
 fun AnimaApp(vm: MainViewModel = viewModel { MainViewModel(checkNotNull(this[APPLICATION_KEY])) }) {
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showWildcards by rememberSaveable { mutableStateOf(false) }
+    var showPresets by rememberSaveable { mutableStateOf(false) }
+    /** 크게 쓰는 칸. 부정 프롬프트면 true, 안 쓰면 null */
+    var editing by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var favorites by rememberSaveable { mutableStateOf(false) }
     var showLicenses by rememberSaveable { mutableStateOf(false) }
     var licenseFile by rememberSaveable { mutableStateOf<String?>(null) }
-    val entries by vm.history.collectAsStateWithLifecycle()
+    val history by vm.history.collectAsStateWithLifecycle()
+    val filter = HistoryFilter(query, favorites)
+    // 보던 그림은 즐겨찾기를 풀어 조건에서 벗어나도 닫지 않는다. 만들기 화면에서 연 것은 거르지 않는다
+    val entries = remember(history, filter, openId, showHistory) { if (showHistory) history.filter { filter.shows(it) || it.id == openId } else history }
     val open = openId?.let { id -> entries.find { it.id == id } }
+    val closeHistory = {
+        showHistory = false
+        query = ""
+        favorites = false
+    }
     // 한 장을 보고 돌아와도 목록이 그 자리에 있게 여기서 들고 있는다. 이전 결과를 나가면 버려서, 새로 열면 최근 것부터 보인다.
     val grid = if (showHistory) rememberLazyGridState() else null
     val closeDetail = {
@@ -68,23 +82,32 @@ fun AnimaApp(vm: MainViewModel = viewModel { MainViewModel(checkNotNull(this[APP
     val adding by vm.adding.collectAsStateWithLifecycle()
     BackHandler(adding) { vm.setAdding(false) }
     // 나중에 적은 것이 먼저 받는다. 이전 결과나 라이선스에서 돌아오는 뒤로 가기는 그리는 중에도 막지 않는다.
-    BackHandler(open != null || showHistory) { if (open != null) closeDetail() else showHistory = false }
+    BackHandler(open != null || showHistory) { if (open != null) closeDetail() else closeHistory() }
     val leaveLicense = { if (licenseFile != null) licenseFile = null else showLicenses = false }
     BackHandler(showLicenses, leaveLicense)
     BackHandler(showSettings) { showSettings = false }
+    BackHandler(showPresets) { showPresets = false }
+    BackHandler(editing != null && !showSettings) { editing = null }
+    // 와일드카드 화면의 뒤로 가기는 그 화면이 받는다(고치던 것을 먼저 닫는다)
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box {
             when {
                 open != null -> DetailScreen(
                     vm, entries, open, onShow = { openId = it.id },
-                    onBack = closeDetail, onReuse = { openId = null; showHistory = false },
+                    onBack = closeDetail, onReuse = { openId = null; closeHistory() },
                 )
                 showLicenses -> LicenseScreens(vm, licenseFile, onOpen = { licenseFile = it }, onBack = leaveLicense)
-                showSettings -> SettingsScreen(vm) { showSettings = false }
-                grid != null -> HistoryScreen(vm, grid, onBack = { showHistory = false }, onOpen = { openId = it.id })
+                showWildcards -> WildcardFilesScreen(vm) { showWildcards = false }
+                showSettings -> SettingsScreen(vm, onWildcards = { showWildcards = true }) { showSettings = false }
+                showPresets -> PresetScreen(vm) { showPresets = false }
+                editing != null -> EditorScreen(vm, editing == true, onSettings = { showSettings = true }) { editing = null }
+                grid != null -> HistoryScreen(
+                    vm, grid, filter, { query = it.query; favorites = it.favorites }, onBack = closeHistory, onOpen = { openId = it.id },
+                )
                 else -> MainScreen(
                     vm, onHistory = { showHistory = true }, onSettings = { showSettings = true }, onLicenses = { showLicenses = true },
+                    onPresets = { showPresets = true }, onEdit = { editing = it },
                     onOpen = { openId = it.id },
                 )
             }

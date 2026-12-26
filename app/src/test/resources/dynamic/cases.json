@@ -1,0 +1,625 @@
+{
+ "files": {
+  "color": "red\ngreen\nblue\n# memo\n\nred\n",
+  "clothes/top": "shirt\n{long|short} sleeves\n",
+  "clothes/bottom": "skirt\npants\n",
+  "deep/er/one": "1\n2\n",
+  "uses": "a ${who:nobody}\n",
+  "single": "only\n"
+ },
+ "cases": [
+  {
+   "text": "{a|b|c}",
+   "out": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  {
+   "text": "{a|b|}",
+   "out": [
+    "",
+    "a",
+    "b"
+   ]
+  },
+  {
+   "text": "{ a | b }",
+   "out": [
+    "a ",
+    "b "
+   ]
+  },
+  {
+   "text": "x {a|{b|c}} y",
+   "out": [
+    "x a y",
+    "x b y",
+    "x c y"
+   ]
+  },
+  {
+   "text": "{2$$a|b|c}",
+   "out": [
+    "a,b",
+    "a,c",
+    "b,a",
+    "b,c",
+    "c,a",
+    "c,b"
+   ]
+  },
+  {
+   "text": "{1-2$$a|b|c}",
+   "out": [
+    "a",
+    "a,b",
+    "a,c",
+    "b",
+    "b,a",
+    "b,c",
+    "c",
+    "c,a",
+    "c,b"
+   ]
+  },
+  {
+   "text": "{-2$$a|b|c}",
+   "out": [
+    "a",
+    "a,b",
+    "a,c",
+    "b",
+    "b,a",
+    "b,c",
+    "c",
+    "c,a",
+    "c,b"
+   ]
+  },
+  {
+   "text": "{2-$$a|b|c}",
+   "out": [
+    "a,b",
+    "a,b,c",
+    "a,c",
+    "a,c,b",
+    "b,a",
+    "b,a,c",
+    "b,c",
+    "b,c,a",
+    "c,a",
+    "c,a,b",
+    "c,b",
+    "c,b,a"
+   ]
+  },
+  {
+   "text": "{5$$a|b}",
+   "out": [
+    "a,b",
+    "b,a"
+   ]
+  },
+  {
+   "text": "{0-1$$a|b}",
+   "out": [
+    "",
+    "a",
+    "b"
+   ]
+  },
+  {
+   "text": "{2$$ and $$a|b|c}",
+   "out": [
+    "a and b",
+    "a and c",
+    "b and a",
+    "b and c",
+    "c and a",
+    "c and b"
+   ]
+  },
+  {
+   "text": "{2$$ | $$a|b|c}",
+   "out": [
+    "a | b",
+    "a | c",
+    "b | a",
+    "b | c",
+    "c | a",
+    "c | b"
+   ]
+  },
+  {
+   "text": "{2$$a|{b|c}}",
+   "out": [
+    "a,b",
+    "a,c",
+    "b,a",
+    "c,a"
+   ]
+  },
+  {
+   "text": "{0.5::a|2::b|c}",
+   "out": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  {
+   "text": "{2$$0.5::a|2::b|c}",
+   "out": [
+    "a,b",
+    "a,c",
+    "b,a",
+    "b,c",
+    "c,a",
+    "c,b"
+   ]
+  },
+  {
+   "text": "{1::a|{2::b|c}}",
+   "out": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  {
+   "text": "{~a|b}",
+   "out": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "text": "{~2$$a|b|c}",
+   "out": [
+    "a,b",
+    "a,c",
+    "b,a",
+    "b,c",
+    "c,a",
+    "c,b"
+   ]
+  },
+  {
+   "text": "__color__",
+   "out": [
+    "blue",
+    "green",
+    "red"
+   ]
+  },
+  {
+   "text": "a __color__, __color__ b",
+   "out": [
+    "a blue, blue b",
+    "a blue, green b",
+    "a blue, red b",
+    "a green, blue b",
+    "a green, green b",
+    "a green, red b",
+    "a red, blue b",
+    "a red, green b",
+    "a red, red b"
+   ]
+  },
+  {
+   "text": "{__color__|x}",
+   "out": [
+    "blue",
+    "green",
+    "red",
+    "x"
+   ]
+  },
+  {
+   "text": "{2$$__color__}",
+   "out": [
+    "blue,green",
+    "blue,red",
+    "green,blue",
+    "green,red",
+    "red,blue",
+    "red,green",
+    "red,red"
+   ]
+  },
+  {
+   "text": "{2$$ and $$__color__}",
+   "out": [
+    "blue and green",
+    "blue and red",
+    "green and blue",
+    "green and red",
+    "red and blue",
+    "red and green",
+    "red and red"
+   ]
+  },
+  {
+   "text": "{1-2$$__color__}",
+   "out": [
+    "blue",
+    "blue,green",
+    "blue,red",
+    "green",
+    "green,blue",
+    "green,red",
+    "red",
+    "red,blue",
+    "red,green",
+    "red,red"
+   ]
+  },
+  {
+   "text": "{5$$__color__}",
+   "out": [
+    "blue,green,red,red",
+    "blue,red,green,red",
+    "blue,red,red,green",
+    "green,blue,red,red",
+    "green,red,blue,red",
+    "green,red,red,blue",
+    "red,blue,green,red",
+    "red,blue,red,green",
+    "red,green,blue,red",
+    "red,green,red,blue",
+    "red,red,blue,green",
+    "red,red,green,blue"
+   ]
+  },
+  {
+   "text": "{2$$__color__|x}",
+   "out": [
+    "blue,x",
+    "green,x",
+    "red,x",
+    "x,blue",
+    "x,green",
+    "x,red"
+   ]
+  },
+  {
+   "text": "__clothes/top__",
+   "out": [
+    "long sleeves",
+    "shirt",
+    "short sleeves"
+   ]
+  },
+  {
+   "text": "__clothes/*__",
+   "out": [
+    "long sleeves",
+    "pants",
+    "shirt",
+    "short sleeves",
+    "skirt"
+   ]
+  },
+  {
+   "text": "__cl*/bottom__",
+   "out": [
+    "pants",
+    "skirt"
+   ]
+  },
+  {
+   "text": "__**/one__",
+   "out": [
+    "1",
+    "2"
+   ]
+  },
+  {
+   "text": "__*__",
+   "out": [
+    "1",
+    "2",
+    "a nobody",
+    "blue",
+    "green",
+    "long sleeves",
+    "only",
+    "pants",
+    "red",
+    "shirt",
+    "short sleeves",
+    "skirt"
+   ]
+  },
+  {
+   "text": "__one__",
+   "out": [
+    "1",
+    "2"
+   ]
+  },
+  {
+   "text": "__~color__",
+   "out": [
+    "blue",
+    "green",
+    "red"
+   ]
+  },
+  {
+   "text": "__single__",
+   "out": [
+    "only"
+   ]
+  },
+  {
+   "text": "__uses__",
+   "out": [
+    "a nobody"
+   ]
+  },
+  {
+   "text": "__uses(who=me)__",
+   "out": [
+    "a me"
+   ]
+  },
+  {
+   "text": "__uses(who={me|you})__",
+   "out": [
+    "a me",
+    "a you"
+   ]
+  },
+  {
+   "text": "${x=a}${x}",
+   "out": [
+    "a"
+   ]
+  },
+  {
+   "text": "${x={a|b}}${x} ${x}",
+   "out": [
+    "a a",
+    "a b",
+    "b a",
+    "b b"
+   ]
+  },
+  {
+   "text": "${x=!{a|b}}${x} ${x}",
+   "out": [
+    "a a",
+    "b b"
+   ]
+  },
+  {
+   "text": "${x=__color__} is ${x}",
+   "out": [
+    " is blue",
+    " is green",
+    " is red"
+   ]
+  },
+  {
+   "text": "${x=!__color__} is ${x} and ${x}",
+   "out": [
+    " is blue and blue",
+    " is green and green",
+    " is red and red"
+   ]
+  },
+  {
+   "text": "${ x = a b }${ x }",
+   "out": [
+    "a b "
+   ]
+  },
+  {
+   "text": "${x:a}",
+   "out": [
+    "a"
+   ]
+  },
+  {
+   "text": "${x:{a|b}}",
+   "out": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "text": "${x=1}${x:2}",
+   "out": [
+    "1"
+   ]
+  },
+  {
+   "text": "${x=1}${y=${x}2}${y}",
+   "out": [
+    "12"
+   ]
+  },
+  {
+   "text": "${x=1}{${x}|b}",
+   "out": [
+    "1",
+    "b"
+   ]
+  },
+  {
+   "text": "{a|b} # memo {",
+   "out": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "text": "a, {b|c}, (d:1.2), [e], <lora:x:1>",
+   "out": [
+    "a, b, (d:1.2), [e], <lora:x:1>",
+    "a, c, (d:1.2), [e], <lora:x:1>"
+   ]
+  },
+  {
+   "text": "{(a:1.2)|[b]}",
+   "out": [
+    "(a:1.2)",
+    "[b]"
+   ]
+  },
+  {
+   "text": "%{(…:1.2)$$a}",
+   "out": [
+    "(a:1.2)"
+   ]
+  },
+  {
+   "text": "%{ a ... b $$ {x|y} }",
+   "out": [
+    "a x  b ",
+    "a y  b "
+   ]
+  },
+  {
+   "text": "%{{(…:1.1)|[…]}$$__color__}",
+   "out": [
+    "(blue:1.1)",
+    "(green:1.1)",
+    "(red:1.1)",
+    "[blue]",
+    "[green]",
+    "[red]"
+   ]
+  },
+  {
+   "text": "%{no$$a}",
+   "out": [
+    "noa"
+   ]
+  },
+  {
+   "text": "${t=top}__clothes/${t}__",
+   "out": [
+    "long sleeves",
+    "shirt",
+    "short sleeves"
+   ]
+  },
+  {
+   "text": "${t={top|bottom}}__clothes/${t}__",
+   "out": [
+    "long sleeves",
+    "pants",
+    "shirt",
+    "short sleeves",
+    "skirt"
+   ]
+  },
+  {
+   "text": "__clothes/${t:top}__",
+   "out": [
+    "long sleeves",
+    "shirt",
+    "short sleeves"
+   ]
+  },
+  {
+   "text": "__{color|single}__",
+   "out": [
+    "blue",
+    "green",
+    "only",
+    "red"
+   ]
+  },
+  {
+   "text": "__clothes/{top|bottom}__",
+   "out": [
+    "long sleeves",
+    "pants",
+    "shirt",
+    "short sleeves",
+    "skirt"
+   ]
+  },
+  {
+   "text": "{2$$__clothes/{top|bottom}__}",
+   "out": [
+    "long sleeves,shirt",
+    "pants,skirt",
+    "shirt,long sleeves",
+    "shirt,short sleeves",
+    "short sleeves,shirt",
+    "skirt,pants"
+   ]
+  },
+  {
+   "text": "__uses(who=(a\\, b:1.2))__",
+   "out": [
+    "a (a, b:1.2)"
+   ]
+  },
+  {
+   "text": "__uses(who=a (b))__",
+   "out": [
+    "a a (b)"
+   ]
+  },
+  {
+   "text": "${x=1}${x?=2}${x}",
+   "out": [
+    "1"
+   ]
+  },
+  {
+   "text": "${x?=2}${x}",
+   "out": [
+    "2"
+   ]
+  },
+  {
+   "text": "${x?=!{a|b}}${x} ${x}",
+   "out": [
+    "a a",
+    "b b"
+   ]
+  },
+  {
+   "text": "${x=1}${y=!${x}}${x=2}${x}${y}",
+   "out": [
+    "21"
+   ]
+  },
+  {
+   "text": "{\\@a|b}",
+   "out": [
+    "@a",
+    "b"
+   ]
+  },
+  {
+   "text": "a \\__color\\__ b",
+   "out": [
+    "a __color__ b"
+   ]
+  },
+  {
+   "text": "a #1 b, {c|d}",
+   "out": [
+    "a #1 b, c",
+    "a #1 b, d"
+   ]
+  },
+  {
+   "text": "a_b __color__ c_d",
+   "out": [
+    "a_b blue c_d",
+    "a_b green c_d",
+    "a_b red c_d"
+   ]
+  }
+ ]
+}

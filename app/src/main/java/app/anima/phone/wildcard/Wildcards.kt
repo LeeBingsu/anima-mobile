@@ -49,7 +49,7 @@ class WildcardException(message: String) : Exception(message)
  * 늘 최신 것을 받고, 서버에 닿지 않으면 [dir]에 남겨 둔 마지막 것을 쓴다.
  * 받기는 [scope]에서 한다. 그래야 응답을 기다리는 중에도 취소가 바로 된다.
  */
-class Wildcards(private val scope: CoroutineScope, private val dir: File, private val server: String, private val user: () -> String) {
+class Wildcards(private val scope: CoroutineScope, private val dir: File, private val server: String, private val files: WildcardFiles = WildcardFiles.NONE, private val user: () -> String) {
     private class Kept(val user: String, val list: WildcardList, val until: Long)
 
     private val io = Dispatchers.IO.limitedParallelism(4)
@@ -92,17 +92,17 @@ class Wildcards(private val scope: CoroutineScope, private val dir: File, privat
 
     /**
      * [seeds]마다 두 글을 그 시드로 펼친다. 와일드카드는 한 번만 받는다. 이름은 [known](이름 → ID)에서 먼저 찾고, 없으면 유저의 목록에서 찾는다. 대소문자는 가리지 않는다.
-     * 펼칠 수 없으면 [WildcardException]
+     * [turn]은 첫 글의 차례이고 글마다 1씩 는다(@와 !가 쓴다). 펼칠 수 없으면 [WildcardException]
      */
-    suspend fun fill(prompt: String, negativePrompt: String, seeds: List<Long>, known: Map<String, String>): List<Filled> = try {
+    suspend fun fill(prompt: String, negativePrompt: String, seeds: List<Long>, known: Map<String, String>, turn: Long = 0): List<Filled> = try {
         val templates = listOf(Template(prompt), Template(negativePrompt))
         val refs = templates.flatMap { it.refs }
         val ids = resolve(refs.mapNotNull { it.name }.distinct(), known)
         val label = refs.associate { (it.id ?: ids.getValue(it.name!!)) to (it.name ?: "w:${it.id}") }
         val bundles = latest(label)
         withContext(Dispatchers.Default) {
-            seeds.map { seed ->
-                val (a, b) = templates.map { it.expand(seed, ids, bundles) { ensureActive() } }
+            seeds.mapIndexed { i, seed ->
+                val (a, b) = templates.map { it.expand(seed, ids, bundles, files, turn + i) { ensureActive() } }
                 Filled(a, b, ids)
             }
         }

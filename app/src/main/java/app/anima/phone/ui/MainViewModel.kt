@@ -3,6 +3,7 @@ package app.anima.phone.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Log
 import android.util.Size
 import androidx.lifecycle.AndroidViewModel
@@ -23,22 +24,30 @@ import app.anima.phone.data.Draft
 import app.anima.phone.data.HistoryEntry
 import app.anima.phone.data.ImageExporter
 import app.anima.phone.data.LoraItem
+import app.anima.phone.data.PngText
+import app.anima.phone.data.Preset
+import app.anima.phone.data.PresetPart
 import app.anima.phone.data.PromptSource
 import app.anima.phone.data.UsedLora
+import app.anima.phone.data.readParameters
 import app.anima.phone.gen.Connection
 import app.anima.phone.gen.GenJob
 import app.anima.phone.gen.GenQueue
 import app.anima.phone.gen.GenState
 import app.anima.phone.gen.ImportState
+import app.anima.phone.wildcard.ExpandError
 import app.anima.phone.wildcard.Filled
 import app.anima.phone.wildcard.Template
 import app.anima.phone.wildcard.WildcardException
+import app.anima.phone.wildcard.WildcardFolder
 import app.anima.phone.wildcard.WildcardName
 import app.anima.phone.wildcard.escape
+import app.anima.phone.wildcard.escapeDynamic
 import app.anima.phone.wildcard.stripCommentLines
 import java.io.IOException
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface CapsState {
     data object Loading : CapsState
@@ -55,6 +65,9 @@ sealed interface CapsState {
 
 /** 생성하기 전에 와일드카드를 받아 펼치는 중. [error]가 있으면 그러다 실패한 것 */
 data class Filling(val error: String? = null)
+
+/** 펼친 (프롬프트, 부정 프롬프트)들. 펼칠 수 없으면 [problem] */
+class Preview(val texts: List<Pair<String, String>>, val problem: String? = null)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as AnimaApplication
@@ -89,13 +102,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val draft = _draft.asStateFlow()
 
     /** 태그와 와일드카드 이름 자동완성 */
-    val suggestions = TagSuggestions(app.tags, app.wildcards, viewModelScope, ::rememberWildcard)
+    val suggestions = TagSuggestions(app.tags, app.wildcards, app.wildcardFiles, viewModelScope, app.settings, ::rememberWildcard)
 
     private val _filling = MutableStateFlow<Filling?>(null)
     val filling = _filling.asStateFlow()
     private var fillJob: Job? = null
 
     var autoSave by app.settings::autoSave
+    var embed by app.settings::embed
     var wakaakaUser by app.settings::wakaakaUser
     suspend fun wildcardList(fresh: Boolean) = app.wildcards.list(fresh)
 
@@ -241,6 +255,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun setCount(count: Int) = edit { it.copy(count = count) }
     fun setSeedText(text: String) = edit { it.copy(seedText = text.filter(Char::isDigit).take(SEED_DIGITS)) }
+    fun swapSides() = edit { it.copy(widthText = it.heightText, heightText = it.widthText) }
+
+    /** 결과를 참조 그림으로 넣는다. 칸이 다 찼으면 마지막 칸을 바꾼다. */
+    fun useAsReference(entry: HistoryEntry) {
+        val max = readyCaps()?.maxReferences ?: return
+        val used = _draft.value.references.size
+        setReference(minOf(used, max - 1), Uri.fromFile(imageFile(entry)))
+        say(if (used < max) "참조 그림에 넣었습니다" else "참조 그림의 마지막 칸을 바꿨습니다")
+    }
+    fun setFavorite(entry: HistoryEntry, on: Boolean) {
+        viewModelScope.launch {
+            try {
+                app.history.setFavorite(entry.id, on)
+            } catch (e: IOException) {
+                Log.e("AnimaUi", "즐겨찾기 실패", e)
+                say("저장하지 못했습니다. 저장 공간을 확인하세요.")
+            }
+        }
+    }
     fun fixSeed(seed: Long) {
         edit { it.copy(seedFixed = true, seedText = seed.toString()) }
         say("시드를 $seed(으)로 고정했습니다")
@@ -324,13 +357,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val names = templates.flatMap { it.refs }.mapNotNull { it.name?.lowercase() }
         edit { it.copy(wildcards = it.wildcards.filterKeys { name -> name.lowercase() in names }) }
         _filling.value = null
-        if (templates.all { it.refs.isEmpty() }) {
+        val turn = nextTurn(d, templates, d.count)
+        if (templates.all { it.refs.isEmpty() && !it.isDynamic }) {
             return start(d, caps, seeds, seeds.map { Filled(templates[0].expand(it), templates[1].expand(it)) })
         }
         _filling.value = Filling()
         fillJob = viewModelScope.launch {
             try {
-                val filled = app.wildcards.fill(d.prompt, d.negativePrompt, seeds, d.wildcards)
+                val filled = app.wildcards.fill(d.prompt, d.negativePrompt, seeds, d.wildcards, turn)
                 // 앱이 뒤에 있으면 시스템이 그리기를 막거나 앱을 종료한다
                 if (!app.inForeground && !controller.active) throw WildcardException("앱을 벗어나 있어서 시작하지 않았습니다. 다시 누르세요.")
                 _filling.value = null
@@ -340,6 +374,149 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    /** {@…}와 {!…}가 쓸 차례. [take]장을 만들 것이면 그만큼 넘긴다. */
+    private fun nextTurn(d: Draft, templates: List<Template>, take: Int): Long {
+        if (templates.none { it.ordered }) return 0
+        val text = d.prompt + "\n" + d.negativePrompt
+        return app.settings.turnOf(text).also { if (take > 0) app.settings.advance(text, take) }
+    }
+
+    /** 지금 글이 어떻게 펼쳐지는지 몇 가지 뽑아 본다. 시드를 고정했으면 앞의 것부터 실제로 그릴 글이다. */
+    suspend fun preview(): Preview {
+        val d = _draft.value
+        val caps = readyCaps()
+        val seeds = List(PREVIEWS) { i -> d.seedText.toLongOrNull()?.takeIf { d.seedFixed }?.let { (it + i) and MAX_SEED } ?: randomSeed() }
+        return try {
+            val templates = listOf(Template(d.prompt), Template(d.negativePrompt))
+            val filled = app.wildcards.fill(d.prompt, d.negativePrompt, seeds, d.wildcards, nextTurn(d, templates, 0))
+            Preview(filled.map { it.prompt to it.negativePrompt }.distinct())
+        } catch (e: ExpandError) {
+            Preview(emptyList(), Template.explain(e) + ".")
+        } catch (e: WildcardException) {
+            Preview(emptyList(), e.message)
+        }
+    }
+
+    // 프리셋
+
+    val presets = app.presets.items
+
+    /** [id]가 있으면 그 프리셋을 지금 값으로 바꾼다. */
+    fun savePreset(name: String, parts: Set<PresetPart>, id: String? = null) {
+        val clean = name.trim().ifEmpty { return }
+        app.presets.put(if (id == null) Preset.of(clean, parts, _draft.value) else Preset.of(clean, parts, _draft.value, id))
+        say(if (id == null) "프리셋 ‘$clean’을(를) 저장했습니다" else "프리셋 ‘$clean’을(를) 지금 값으로 바꿨습니다")
+    }
+    fun renamePreset(preset: Preset, name: String) = name.trim().ifEmpty { null }?.let { app.presets.put(preset.copy(name = it)) }
+    fun removePreset(preset: Preset) = app.presets.remove(preset.id)
+    fun applyPreset(preset: Preset) {
+        edit { d -> preset.applyTo(d).let { next -> readyCaps()?.let { next.fitTo(it) } ?: next } }
+        say("프리셋 ‘${preset.name}’을(를) 불러왔습니다")
+    }
+    fun prependPreset(preset: Preset) {
+        val before = _draft.value
+        edit(preset::prependTo)
+        say(if (_draft.value == before) "이미 들어 있습니다" else "프리셋 ‘${preset.name}’의 글을 앞에 붙였습니다")
+    }
+
+    /** 다른 앱이나 이 앱이 png에 적어 둔 프롬프트와 설정을 불러온다. 불러왔으면 true */
+    suspend fun loadFrom(image: Uri): Boolean {
+        val text = withContext(Dispatchers.IO) {
+            try {
+                app.contentResolver.openInputStream(image)?.buffered()?.use(PngText::read)
+            } catch (e: Exception) { // 제공 앱이 SecurityException을 내기도 한다
+                Log.w("AnimaUi", "그림 읽기 실패", e)
+                null
+            }
+        }
+        if (text == null) {
+            say("이 그림에는 프롬프트가 적혀 있지 않습니다. 메신저나 SNS를 거친 그림은 적힌 글이 지워집니다.")
+            return false
+        }
+        val read = readParameters(text)
+        val size = read.width?.let { w -> read.height?.let { h -> Size(w, h) } }
+        val listed = size != null && size in readyCaps()?.sizes.orEmpty()
+        val custom = size != null && !listed && AnySize.problem(size) == null
+        edit { d ->
+            d.copy(
+                prompt = literal(read.prompt), negativePrompt = literal(read.negativePrompt), wildcards = emptyMap(),
+                seedFixed = read.seed != null && read.seed in 0..MAX_SEED || d.seedFixed && read.seed == null,
+                seedText = read.seed?.takeIf { it in 0..MAX_SEED }?.toString() ?: d.seedText,
+                size = if (listed) size else d.size, customSize = custom || !listed && d.customSize,
+                widthText = if (custom) "${size!!.width}" else d.widthText, heightText = if (custom) "${size!!.height}" else d.heightText,
+            )
+        }
+        say("그림에 적힌 설정을 불러왔습니다." + if (size != null && !listed && !custom) " 크기 ${size.width}×${size.height}는 쓸 수 없어 그대로 둡니다." else "")
+        return true
+    }
+
+    /** 이미 펼친 글을 칸에 넣을 때, 다시 펼쳐지지 않게 한다 */
+    private fun literal(text: String) = escapeDynamic(escape(text))
+
+    // 내 와일드카드 파일
+
+    private val _files = MutableStateFlow<List<WildcardFolder.Item>?>(null)
+
+    /** 아직 안 읽었으면 null */
+    val wildcardFiles = _files.asStateFlow()
+    fun loadWildcardFiles() { viewModelScope.launch { _files.value = onFiles { list() } } }
+    suspend fun readWildcardFile(name: String): String = onFiles { read(name) }
+
+    /** [old]를 [name]으로 저장한다. 저장했으면 true */
+    suspend fun saveWildcardFile(old: String?, name: String, text: String): Boolean {
+        val clean = WildcardFolder.cleanName(name)
+        if (clean == null) say("쓸 수 없는 이름입니다. 글자, 숫자, _, -, /를 쓰세요.")
+        else try {
+            val taken = onFiles { clean != old && clean in names() }
+            if (taken) say("같은 이름이 이미 있습니다. 다른 이름을 쓰세요.")
+            else {
+                onFiles {
+                    write(clean, text)
+                    if (old != null && old != clean) delete(old)
+                }
+                _files.value = onFiles { list() }
+                return true
+            }
+        } catch (e: IOException) {
+            Log.e("AnimaUi", "와일드카드 저장 실패", e)
+            say("저장하지 못했습니다. 저장 공간을 확인하세요.")
+        }
+        return false
+    }
+    fun deleteWildcardFile(name: String) {
+        viewModelScope.launch {
+            onFiles { delete(name) }
+            _files.value = onFiles { list() }
+            say("__${name}__을(를) 지웠습니다")
+        }
+    }
+    fun importWildcardFiles(sources: List<Uri>) {
+        viewModelScope.launch {
+            var count = 0
+            val problems = mutableListOf<String>()
+            for (source in sources) {
+                var name = source.lastPathSegment.orEmpty().substringAfterLast('/')
+                try {
+                    count += onFiles {
+                        app.contentResolver.query(source, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                            if (it.moveToFirst()) name = it.getString(0) ?: name
+                        }
+                        val input = app.contentResolver.openInputStream(source) ?: throw IOException("파일을 열 수 없습니다.")
+                        input.use { import(name, it) }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) { // 제공 앱마다 다른 예외를 낸다
+                    Log.w("AnimaUi", "와일드카드 넣기 실패: $name", e)
+                    problems += "$name: ${(e as? IOException)?.message ?: "읽을 수 없습니다."}"
+                }
+            }
+            _files.value = onFiles { list() }
+            say((listOfNotNull("와일드카드 ${count}개를 넣었습니다".takeIf { count > 0 }) + problems.take(2)).joinToString(". "))
+        }
+    }
+    private suspend fun <T> onFiles(run: WildcardFolder.() -> T): T = withContext(Dispatchers.IO) { app.wildcardFiles.run() }
 
     fun cancelFilling() {
         fillJob?.cancel()
@@ -478,8 +655,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         edit { d ->
             val plans = caps?.plans.orEmpty()
             d.copy(
-                prompt = source?.prompt ?: escape(entry.info.prompt), // 그림에 쓴 글은 다시 펼쳐지지 않게 한다
-                negativePrompt = source?.negativePrompt ?: escape(entry.info.negativePrompt), // 안 쓴 결과면 지금 칸을 비운다
+                prompt = source?.prompt ?: literal(entry.info.prompt), // 그림에 쓴 글은 다시 펼쳐지지 않게 한다
+                negativePrompt = source?.negativePrompt ?: literal(entry.info.negativePrompt), // 안 쓴 결과면 지금 칸을 비운다
                 wildcards = source?.wildcards.orEmpty(),
                 seedFixed = source == null,
                 count = if (source == null) 1 else d.count,
@@ -517,6 +694,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         const val LEAVE_WARNING = "지금 나가면 그림이 중단될 수 있습니다. 나가려면 한 번 더 누르세요."
+        private const val PREVIEWS = 5
         private const val SEED_DIGITS = 18 // Long 범위 안
         private const val SIDE_DIGITS = 4
         private fun randomSeed() = Random.nextLong(MAX_SEED + 1)

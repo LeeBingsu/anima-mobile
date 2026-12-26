@@ -16,6 +16,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -35,36 +36,58 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import app.anima.phone.data.SettingsStore
 import app.anima.phone.data.Tag
 import app.anima.phone.data.TagSlot
 import app.anima.phone.data.TagStore
+import app.anima.phone.wildcard.FileSlot
 import app.anima.phone.wildcard.RefSlot
+import app.anima.phone.wildcard.WildcardFolder
 import app.anima.phone.wildcard.WildcardList
 import app.anima.phone.wildcard.WildcardName
 import app.anima.phone.wildcard.Wildcards
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 지금 쓰는 칸의 태그 후보. `${` 안에서는 와카아카 와일드카드의 이름 후보. 칸은 둘이지만 한 번에 하나만 쓰므로 목록도 하나다.
  * 고른 와일드카드는 [onWildcard]로도 알린다. 메인 스레드에서만 부른다.
  */
 class TagSuggestions(
-    private val store: TagStore, private val wildcards: Wildcards, private val scope: CoroutineScope, private val onWildcard: (WildcardName) -> Unit,
+    private val store: TagStore, private val wildcards: Wildcards, private val folder: WildcardFolder,
+    private val scope: CoroutineScope, private val settings: SettingsStore, private val onWildcard: (WildcardName) -> Unit,
 ) {
+    private var on by mutableStateOf(settings.suggestTags)
+
+    /** 태그 후보를 보여 주는지. 끄면 와일드카드 이름만 나온다 */
+    var enabled: Boolean
+        get() = on
+        set(value) {
+            on = value
+            settings.suggestTags = value
+            if (!value) release()
+        }
+
     var tags by mutableStateOf(emptyList<Tag>())
         private set
     var names by mutableStateOf(emptyList<WildcardName>())
         private set
 
+    /** 내 와일드카드 파일의 이름 */
+    var files by mutableStateOf(emptyList<String>())
+        private set
+
     /** 이름 후보를 보여 줄 수 없는 이유 */
     var notice by mutableStateOf<String?>(null)
         private set
-    val open get() = tags.isNotEmpty() || names.isNotEmpty() || notice != null
+    val open get() = tags.isNotEmpty() || names.isNotEmpty() || files.isNotEmpty() || notice != null
     private var onName: (WildcardName) -> Unit = {}
+    private var onFile: (String) -> Unit = {}
     private var job: Job? = null
     private var onPick: (Tag) -> Unit = {}
 
@@ -72,10 +95,11 @@ class TagSuggestions(
     fun look(slot: TagSlot?, typed: Boolean, onPick: (Tag) -> Unit) {
         // "고양ㅇ"처럼 조합하다 만 글자는 어느 별명과도 맞지 않는다
         val query = slot?.query?.trimEnd { it in 'ㄱ'..'ㅣ' }.orEmpty()
-        if (query.isBlank()) return close()
+        if (query.isBlank() || !on) return close()
         this.onPick = onPick
         job?.cancel()
         names = emptyList()
+        files = emptyList()
         notice = null
         job = scope.launch {
             delay(PAUSE_MILLIS)
@@ -91,6 +115,7 @@ class TagSuggestions(
         onName = onPick
         job?.cancel()
         tags = emptyList()
+        files = emptyList()
         job = scope.launch {
             delay(PAUSE_MILLIS)
             val list = wildcards.list()
@@ -102,6 +127,27 @@ class TagSuggestions(
                 WildcardList.State.OK -> null
             }
         }
+    }
+
+    /** `__` 뒤에 친 [query]로 내 와일드카드 파일을 찾는다. */
+    fun lookFile(query: String, onPick: (String) -> Unit) {
+        onFile = onPick
+        job?.cancel()
+        tags = emptyList()
+        names = emptyList()
+        job = scope.launch {
+            delay(PAUSE_MILLIS)
+            val all = withContext(Dispatchers.IO) { folder.names() }
+            val word = query.trim('*', '/', ' ')
+            files = all.filter { it.contains(word, ignoreCase = true) }
+                .sortedBy { name -> listOf(name, name.substringAfterLast('/')).none { it.startsWith(word, ignoreCase = true) } }.take(MAX_FILES)
+            notice = "설정의 내 와일드카드에서 파일을 넣으면 이름 목록이 나옵니다.".takeIf { all.isEmpty() }
+        }
+    }
+
+    fun pickFile(name: String) {
+        close()
+        onFile(name)
     }
 
     fun pick(name: WildcardName) {
@@ -119,6 +165,7 @@ class TagSuggestions(
         job?.cancel()
         tags = emptyList()
         names = emptyList()
+        files = emptyList()
         notice = null
     }
 
@@ -136,6 +183,7 @@ class TagSuggestions(
 
     private companion object {
         const val PAUSE_MILLIS = 150L
+        const val MAX_FILES = 100
     }
 }
 
@@ -148,8 +196,12 @@ class TagSuggestions(
 fun PromptField(
     text: String, latest: () -> String, onChange: (String) -> Unit, suggestions: TagSuggestions,
     tag: String, name: String, typing: Boolean, hint: String? = null,
+    /** 밖에서 커서 자리를 보고 글을 고칠 때(고치면 [onChange]도 부른다) */
+    state: MutableState<TextFieldValue> = remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) },
+    /** 남은 자리를 다 쓴다 */
+    modifier: Modifier? = null,
 ) {
-    var value by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    var value by state
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(text) {
         val now = latest()
@@ -168,21 +220,23 @@ fun PromptField(
             if (typed || moved) {
                 val at = next.selection.start.takeIf { next.selection.collapsed }
                 val ref = at?.let { RefSlot.at(next.text, it) }
-                val slot = if (ref == null) at?.let { TagSlot.at(next.text, it) } else null
+                val file = if (ref == null) at?.let { FileSlot.at(next.text, it) } else null
+                val slot = if (ref == null && file == null) at?.let { TagSlot.at(next.text, it) } else null
                 fun put(result: Pair<String, Int>) {
                     value = TextFieldValue(result.first, TextRange(result.second))
                     onChange(result.first)
                 }
                 if (ref != null) suggestions.lookName(ref.query) { put(RefSlot.put(next.text, ref, it)) }
+                else if (file != null) suggestions.lookFile(file.query) { put(FileSlot.put(next.text, file, it)) }
                 else suggestions.look(slot, typed) { put(TagSlot.put(next.text, slot!!, it)) }
             }
         },
-        Modifier.fillMaxWidth().onFocusChanged {
+        (modifier ?: Modifier).fillMaxWidth().onFocusChanged {
             if (focused && !it.isFocused) suggestions.close()
             focused = it.isFocused
         }.testTag(tag).semantics { contentDescription = name },
         placeholder = hint?.let { { Text(it) } },
-        minLines = if (typing && focused) 4 else 1, maxLines = 8,
+        minLines = if (typing && focused) 4 else 1, maxLines = if (modifier == null) 8 else Int.MAX_VALUE,
         shape = MaterialTheme.shapes.small,
         colors = fieldColors(),
     )
@@ -193,6 +247,7 @@ fun PromptField(
 fun TagList(suggestions: TagSuggestions, onSettings: () -> Unit) {
     val tags = suggestions.tags
     val names = suggestions.names
+    val files = suggestions.files
     // 화면이 낮거나 글자가 크면 쓰던 줄이 가려지지 않게 한 줄 줄인다
     val rows = if (LocalConfiguration.current.run { screenHeightDp / fontScale } < 700) 2.5f else 3.5f
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -205,10 +260,11 @@ fun TagList(suggestions: TagSuggestions, onSettings: () -> Unit) {
                     color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall,
                 )
             }
-            key(tags, names) { // 새 후보는 맨 위부터
+            key(tags, names, files) { // 새 후보는 맨 위부터
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = ROW * rows).testTag("tags")) {
                     items(tags) { SuggestionRow(it.name, it.keywords.joinToString(", "), "${it.kind.label} ${countText(it.count)}") { suggestions.pick(it) } }
                     items(names) { SuggestionRow(it.name, "", "와일드카드") { suggestions.pick(it) } }
+                    items(files) { SuggestionRow("__${it}__", "", "내 파일") { suggestions.pickFile(it) } }
                 }
             }
         }

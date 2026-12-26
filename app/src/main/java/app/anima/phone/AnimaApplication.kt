@@ -9,6 +9,7 @@ import app.anima.phone.data.HistoryEntry
 import app.anima.phone.data.HistoryStore
 import app.anima.phone.data.ImageExporter
 import app.anima.phone.data.LicenseStore
+import app.anima.phone.data.PresetStore
 import app.anima.phone.data.ReferenceStore
 import app.anima.phone.data.SettingsStore
 import app.anima.phone.data.TagStore
@@ -16,6 +17,7 @@ import app.anima.phone.gen.Connection
 import app.anima.phone.gen.GenerationController
 import app.anima.phone.gen.GenerationService
 import app.anima.phone.gen.ModelImporter
+import app.anima.phone.wildcard.WildcardFolder
 import app.anima.phone.wildcard.Wildcards
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -29,13 +31,15 @@ open class AnimaApplication : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val backend: AnimaBackend by lazy { createBackend() }
     val history by lazy { HistoryStore(File(filesDir, "history")) }
-    val exporter by lazy { ImageExporter(this, history) }
+    val exporter by lazy { ImageExporter(this, history) { settings.embed } }
+    val presets by lazy { PresetStore(this) }
+    val wildcardFiles by lazy { WildcardFolder(File(filesDir, "wildcard_files")) }
     val drafts by lazy { DraftStore(this) }
     val references by lazy { ReferenceStore(this) }
     val licenses by lazy { LicenseStore(assets) }
     val tags by lazy { TagStore(assets) }
     val settings by lazy { SettingsStore(this) }
-    val wildcards by lazy { Wildcards(scope, File(filesDir, "wildcards"), wildcardServer) { settings.wakaakaUser } }
+    val wildcards by lazy { Wildcards(scope, File(filesDir, "wildcards"), wildcardServer, wildcardFiles) { settings.wakaakaUser } }
     val controller by lazy { GenerationController(scope, backend, history, File(filesDir, "generating"), ::autoSave) { GenerationService.start(this) } }
     val importer by lazy {
         ModelImporter(scope, backend, contentResolver, File(filesDir, "downloading"), { Connection.now(this) }) {

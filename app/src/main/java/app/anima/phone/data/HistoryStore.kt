@@ -49,7 +49,13 @@ data class ResultInfo(
 private const val OLD_MODEL = "turbo-v0.2"
 private const val OLD_MODEL_LABEL = "터보 0.2"
 
-data class HistoryEntry(val id: String, val createdAt: Long, val width: Int, val height: Int, val info: ResultInfo)
+data class HistoryEntry(val id: String, val createdAt: Long, val width: Int, val height: Int, val info: ResultInfo, val favorite: Boolean = false) {
+    /** [query]의 낱말이 모두 들어 있는지 */
+    fun matches(query: String): Boolean {
+        val text by lazy { "${info.prompt}\n${info.source?.prompt.orEmpty()}\n${info.seed}\n${info.loras.joinToString { it.name }}".replace('_', ' ') }
+        return query.replace('_', ' ').split(' ', ',').filter { it.isNotBlank() }.all { text.contains(it.trim(), ignoreCase = true) }
+    }
+}
 
 /** 결과 한 장 = 원본 png + 섬네일 jpg + 설정 json. 메모리에는 설정만 두고 그림은 볼 때 파일에서 읽는다. */
 class HistoryStore(private val dir: File) {
@@ -96,6 +102,16 @@ class HistoryStore(private val dir: File) {
         entry
     }
 
+    suspend fun setFavorite(id: String, on: Boolean) = withContext(Dispatchers.IO) {
+        val entry = _entries.value.find { it.id == id } ?: return@withContext
+        val next = entry.copy(favorite = on)
+        // 쓰다 말아도 그림의 설정을 잃지 않게 다 쓴 뒤에 바꾼다
+        val part = File(dir, "$id.part")
+        part.writeText(encode(next).toString())
+        if (!part.renameTo(metaFile(id))) throw IOException("즐겨찾기를 저장하지 못함: $id")
+        _entries.update { list -> list.map { if (it.id == id) next else it } }
+    }
+
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
         deleteFiles(id)
         _entries.update { list -> list.filterNot { it.id == id } }
@@ -119,6 +135,7 @@ class HistoryStore(private val dir: File) {
         .put("refModes", JSONArray(e.info.refModes)).put("twoCharacters", e.info.twoCharacters)
         .put("loras", JSONArray(e.info.loras.map { JSONObject().put("name", it.name).put("strength", it.strength.toDouble()) }))
         .put("timings", JSONObject(e.info.timings.mapKeys { it.key.name }))
+        .put("favorite", e.favorite)
         .putOpt("source", e.info.source?.let {
             JSONObject().put("prompt", it.prompt).put("negativePrompt", it.negativePrompt).put("wildcards", JSONObject(it.wildcards))
         })
@@ -152,6 +169,7 @@ class HistoryStore(private val dir: File) {
                     PromptSource(s.getString("prompt"), s.getString("negativePrompt"), ids.keys().asSequence().associateWith { ids.getString(it) })
                 },
             ),
+            favorite = o.optBoolean("favorite"),
         )
     }
 

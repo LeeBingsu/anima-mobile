@@ -112,7 +112,7 @@ private fun weightEnd(text: String, from: Int): Int {
 }
 
 /** 2.3절의 순서대로 */
-private fun readRef(body: String, names: Boolean, number: Int, start: Int, end: Int): Ref {
+internal fun readRef(body: String, names: Boolean, number: Int, start: Int, end: Int): Ref {
     fun fail(code: String): Nothing = throw ExpandError(code, at = start)
     return when {
         body.all(::blank) -> fail("E_REF_EMPTY")

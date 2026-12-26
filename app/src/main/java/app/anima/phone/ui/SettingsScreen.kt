@@ -44,12 +44,25 @@ import kotlinx.coroutines.delay
 
 /** 그림마다 바꾸지 않는 것은 만들기 화면 대신 여기에 둔다. */
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onWildcards: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar("설정", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp)) {
-            AutoSave(vm)
+            SwitchRow("태그 추천", "프롬프트를 치는 동안 태그 목록을 보여 줍니다. 꺼도 와일드카드 이름은 나옵니다.", vm.suggestions.enabled, "suggestTags") { vm.suggestions.enabled = it }
+            RowDivider()
+            var autoSave by remember { mutableStateOf(vm.autoSave) }
+            SwitchRow("갤러리에 바로 저장", "그림이 완성될 때마다 갤러리의 ${ImageExporter.ALBUM} 앨범에 저장합니다.", autoSave, "autoSave") { autoSave = it; vm.autoSave = it }
+            RowDivider()
+            var embed by remember { mutableStateOf(vm.embed) }
+            SwitchRow(
+                "그림에 설정 담기", "저장하거나 공유하는 그림에 프롬프트, 시드, 크기를 적습니다. 나중에 프리셋 화면에서 다시 불러올 수 있습니다. 그림 파일을 받은 사람도 프롬프트를 볼 수 있습니다.",
+                embed, "embed",
+            ) { embed = it; vm.embed = it }
+            RowDivider()
+            SettingTitle("내 와일드카드", Modifier.padding(top = 14.dp))
+            Note("txt, yaml, json 파일을 넣거나 직접 적어 프롬프트에서 __이름__으로 불러 씁니다.")
+            TextAction("와일드카드 관리", onWildcards, Modifier.testTag("openWildcards"))
             RowDivider()
             SettingTitle("와카아카 와일드카드", Modifier.padding(top = 14.dp))
             Note("와카아카에 만들어 둔 와일드카드를 프롬프트에서 \${이름}으로 불러 씁니다. 공개된 것만 읽으므로 로그인하지 않습니다.")
@@ -66,8 +79,19 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             SettingTitle("프롬프트에 쓰는 법", Modifier.padding(top = 14.dp, bottom = 4.dp))
             Usage("{smile|frown}", "생성할 때마다 하나를 고릅니다.")
             Usage("{3*smile|frown}", "smile을 세 배 자주 고릅니다.")
-            Usage("\${이름}", "와일드카드에서 하나를 가져옵니다. \${까지 치면 이름 목록이 나옵니다.")
-            Usage("# 메모", "#으로 시작하는 줄은 그림에 쓰지 않습니다.")
+            Usage("{0.5::a|2::b}", "a는 덜, b는 더 자주 고릅니다.")
+            Usage("{2$\$a|b|c}", "서로 다른 것 2개를 고릅니다. {1-3$\$…}은 1~3개, {2-$\$…}은 2개 이상입니다.")
+            Usage("{2$\$ and $\$a|b|c}", "고른 것을 쉼표 대신 and로 잇습니다.")
+            Usage("__색__", "내 와일드카드 파일 ‘색’에서 한 줄을 가져옵니다. __옷/*__처럼 묶어 고를 수도 있습니다.")
+            Usage("{2$\$__색__}", "한 파일에서 서로 다른 줄 2개를 가져옵니다.")
+            Usage("{@a|b|c}", "만들 때마다 a, b, c를 차례대로 씁니다. __@색__도 됩니다. 작가를 고르는 {@a|@b}는 무작위입니다.")
+            Usage("{!a|b} {!x|y}", "만들 때마다 모든 조합을 하나씩 씁니다.")
+            Usage("\${v=값} \${v}", "값을 정해 두고 여러 번 씁니다. \${v=!{a|b}}는 한 번 고른 것을 계속 쓰고, \${v:기본값}은 정하지 않았을 때 쓸 값입니다.")
+            Usage("__옷(색=red)__", "파일 안의 \${색}에 red를 넣습니다.")
+            Usage("%{(…:1.2)$\$a}", "… 자리에 a를 넣습니다.")
+            Usage("(tag:1.2)", "tag를 강하게 반영합니다. 1보다 작으면 약해집니다.")
+            Usage("\${이름}", "와카아카 와일드카드에서 하나를 가져옵니다. \${까지 치면 이름 목록이 나옵니다.")
+            Usage("# 메모", "#으로 시작하는 줄은 그림에 쓰지 않습니다. // 메모와 /* 메모 */도 됩니다.")
             Usage("\\{ \\} \\#", "문법이 아니라 글자로 쓸 때 앞에 \\를 붙입니다.")
             Note("시드를 고정하면 같은 조합이 나옵니다. 프롬프트는 폰 안에서만 펼치고, 와카아카에는 유저 아이디와 와일드카드 ID만 보냅니다.")
             Spacer(Modifier.height(24.dp))
@@ -76,14 +100,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun AutoSave(vm: MainViewModel) {
-    var on by remember { mutableStateOf(vm.autoSave) }
+private fun SwitchRow(title: String, note: String, on: Boolean, tag: String, onSet: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            SettingTitle("갤러리에 바로 저장")
-            Note("그림이 완성될 때마다 갤러리의 ${ImageExporter.ALBUM} 앨범에 저장합니다.")
+            SettingTitle(title)
+            Note(note)
         }
-        Switch(on, { on = it; vm.autoSave = it }, Modifier.testTag("autoSave").semantics { contentDescription = "갤러리에 바로 저장" })
+        Switch(on, onSet, Modifier.testTag(tag).semantics { contentDescription = title })
     }
 }
 
@@ -127,7 +150,7 @@ private fun Usage(example: String, text: String) {
 }
 
 @Composable
-private fun Note(text: String, modifier: Modifier = Modifier, bad: Boolean = false) = Text(
+fun Note(text: String, modifier: Modifier = Modifier, bad: Boolean = false) = Text(
     text, modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall,
     color = if (bad) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
 )

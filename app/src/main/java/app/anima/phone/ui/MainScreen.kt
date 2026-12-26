@@ -101,7 +101,10 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MainScreen(vm: MainViewModel, onHistory: () -> Unit, onSettings: () -> Unit, onLicenses: () -> Unit, onOpen: (HistoryEntry) -> Unit) {
+fun MainScreen(
+    vm: MainViewModel, onHistory: () -> Unit, onSettings: () -> Unit, onLicenses: () -> Unit,
+    onPresets: () -> Unit, onEdit: (negative: Boolean) -> Unit, onOpen: (HistoryEntry) -> Unit,
+) {
     val capsState by vm.caps.collectAsStateWithLifecycle()
     val draft by vm.draft.collectAsStateWithLifecycle()
     val generation by vm.generation.collectAsStateWithLifecycle()
@@ -223,7 +226,7 @@ fun MainScreen(vm: MainViewModel, onHistory: () -> Unit, onSettings: () -> Unit,
                     QueueSection(vm, running, queue)
                     RunningSummary(running.job)
                 }
-                caps != null -> Form(vm, caps, draft, typing) {
+                caps != null -> Form(vm, caps, draft, typing, onPresets, onEdit) {
                     // 그리는 동안에는 모델을 받거나 지울 수 없어 고르기만 한다
                     if (running != null && caps.choices.size > 1) {
                         SettingTitle("모델", Modifier.padding(top = 14.dp, bottom = 8.dp))
@@ -391,10 +394,17 @@ private fun WrittenText(title: String, text: String) {
 }
 
 @Composable
-private fun Form(vm: MainViewModel, caps: Capabilities, draft: Draft, typing: Boolean, modelSection: @Composable () -> Unit) {
-    SettingTitle("프롬프트", Modifier.padding(top = 12.dp, bottom = 6.dp))
+private fun Form(vm: MainViewModel, caps: Capabilities, draft: Draft, typing: Boolean, onPresets: () -> Unit, onEdit: (Boolean) -> Unit, modelSection: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
+        SettingTitle("프롬프트", Modifier.weight(1f))
+        TextAction("프리셋", onPresets, Modifier.testTag("openPresets"))
+        TextAction("크게 쓰기", { onEdit(false) }, Modifier.testTag("editPrompt"))
+    }
     PromptField(draft.prompt, { vm.draft.value.prompt }, vm::setPrompt, vm.suggestions, "prompt", "프롬프트", typing)
-    SettingTitle("부정 프롬프트", Modifier.padding(top = 12.dp, bottom = 6.dp))
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
+        SettingTitle("부정 프롬프트", Modifier.weight(1f))
+        TextAction("크게 쓰기", { onEdit(true) }, Modifier.testTag("editNegative"))
+    }
     PromptField(
         draft.negativePrompt, { vm.draft.value.negativePrompt }, vm::setNegativePrompt, vm.suggestions, "negative", "부정 프롬프트", typing,
         hint = "그림에서 빼고 싶은 것 (비워도 됩니다)",
@@ -473,7 +483,9 @@ private fun CustomSize(vm: MainViewModel, draft: Draft) {
     val problem = MainViewModel.sizeProblem(draft)
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         SideField(draft.widthText, vm::setWidthText, "가로", "width", problem != null)
-        Text("×")
+        IconButton(vm::swapSides, Modifier.testTag("swap")) {
+            Icon(painterResource(R.drawable.ic_swap), "가로와 세로 바꾸기", tint = MaterialTheme.colorScheme.primary)
+        }
         SideField(draft.heightText, vm::setHeightText, "세로", "height", problem != null)
     }
     val size = draft.finalSize

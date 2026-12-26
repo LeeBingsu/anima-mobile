@@ -52,8 +52,19 @@ data class Draft(
 class DraftStore(context: Context) {
     private val prefs = context.getSharedPreferences("draft", Context.MODE_PRIVATE)
 
-    fun save(d: Draft) = prefs.edit {
-        val o = JSONObject()
+    fun save(d: Draft) = prefs.edit { putString(KEY, encode(d).toString()) }
+
+    fun load(): Draft = try {
+        prefs.getString(KEY, null)?.let { decode(JSONObject(it)) } ?: Draft()
+    } catch (_: JSONException) {
+        Draft()
+    }
+
+    companion object {
+        private const val KEY = "json"
+        private const val OLD_TWO = "char_duo"
+
+        fun encode(d: Draft): JSONObject = JSONObject()
             .put("prompt", d.prompt).put("negativePrompt", d.negativePrompt).put("seedFixed", d.seedFixed).put("seedText", d.seedText)
             .putOpt("size", d.size?.toString()).putOpt("planId", d.planId).putOpt("modelId", d.modelId)
             .put("references", JSONArray(d.references.map { JSONObject().put("image", it.image.toString()).put("mode", it.mode) }))
@@ -64,58 +75,47 @@ class DraftStore(context: Context) {
                     .put("supported", it.supported).putOpt("reason", it.reason)
                     .put("strength", it.strength.toDouble()).put("enabled", it.enabled)
             }))
-        putString(KEY, o.toString())
-    }
 
-    fun load(): Draft {
-        val o = try {
-            JSONObject(prefs.getString(KEY, null) ?: return Draft())
-        } catch (_: JSONException) {
-            return Draft()
+        fun decode(o: JSONObject): Draft {
+            fun text(key: String, from: JSONObject = o) = if (from.has(key)) from.getString(key) else null
+            val loras = o.getJSONArray("loras")
+            return Draft(
+                prompt = o.getString("prompt"),
+                negativePrompt = o.optString("negativePrompt"), // 이 값이 생기기 전에 저장한 것은 ""
+                size = text("size")?.let(Size::parseSize),
+                customSize = o.optBoolean("customSize"),
+                widthText = o.optString("widthText"),
+                heightText = o.optString("heightText"),
+                planId = text("planId"),
+                modelId = text("modelId"),
+                seedFixed = o.getBoolean("seedFixed"),
+                seedText = o.getString("seedText"),
+                references = references(o),
+                twoCharacters = o.optBoolean("twoCharacters") || text("refModeId") == OLD_TWO,
+                loras = List(loras.length()) { i ->
+                    val l = loras.getJSONObject(i)
+                    LoraItem(
+                        Uri.parse(l.getString("file")), l.getString("name"), l.getInt("rank"), l.getBoolean("supported"),
+                        text("reason", l), l.getDouble("strength").toFloat(), l.getBoolean("enabled"),
+                    )
+                },
+                wildcards = o.optJSONObject("wildcards")?.run { keys().asSequence().associateWith { getString(it) } }.orEmpty(),
+                count = o.optInt("count", 1).coerceIn(1, 20),
+            )
         }
-        fun text(key: String, from: JSONObject = o) = if (from.has(key)) from.getString(key) else null
-        val loras = o.getJSONArray("loras")
-        return Draft(
-            prompt = o.getString("prompt"),
-            negativePrompt = o.optString("negativePrompt"), // 이 값이 생기기 전에 저장한 것은 ""
-            size = text("size")?.let(Size::parseSize),
-            customSize = o.optBoolean("customSize"),
-            widthText = o.optString("widthText"),
-            heightText = o.optString("heightText"),
-            planId = text("planId"),
-            modelId = text("modelId"),
-            seedFixed = o.getBoolean("seedFixed"),
-            seedText = o.getString("seedText"),
-            references = references(o),
-            twoCharacters = o.optBoolean("twoCharacters") || text("refModeId") == OLD_TWO,
-            loras = List(loras.length()) { i ->
-                val l = loras.getJSONObject(i)
-                LoraItem(
-                    Uri.parse(l.getString("file")), l.getString("name"), l.getInt("rank"), l.getBoolean("supported"),
-                    text("reason", l), l.getDouble("strength").toFloat(), l.getBoolean("enabled"),
-                )
-            },
-            wildcards = o.optJSONObject("wildcards")?.run { keys().asSequence().associateWith { getString(it) } }.orEmpty(),
-            count = o.optInt("count", 1).coerceIn(1, 20),
-        )
-    }
 
-    /**
-     * 전에는 그림 주소만 늘어놓고 방식은 refModeId 하나로 함께 썼다.
-     * 그때 한 장짜리 방식은 첫 장만 썼으므로, 안 보이게 남아 있던 둘째 장은 옮기지 않는다.
-     */
-    private fun references(o: JSONObject): List<Reference> {
-        val a = o.optJSONArray("references") ?: return emptyList()
-        val oldMode = o.optString("refModeId")
-        val all = List(a.length()) { i ->
-            a.optJSONObject(i)?.let { Reference(Uri.parse(it.getString("image")), it.getString("mode")) }
-                ?: Reference(Uri.parse(a.getString(i)), if (oldMode == OLD_TWO || oldMode.isEmpty()) "char" else oldMode)
+        /**
+         * 전에는 그림 주소만 늘어놓고 방식은 refModeId 하나로 함께 썼다.
+         * 그때 한 장짜리 방식은 첫 장만 썼으므로, 안 보이게 남아 있던 둘째 장은 옮기지 않는다.
+         */
+        private fun references(o: JSONObject): List<Reference> {
+            val a = o.optJSONArray("references") ?: return emptyList()
+            val oldMode = o.optString("refModeId")
+            val all = List(a.length()) { i ->
+                a.optJSONObject(i)?.let { Reference(Uri.parse(it.getString("image")), it.getString("mode")) }
+                    ?: Reference(Uri.parse(a.getString(i)), if (oldMode == OLD_TWO || oldMode.isEmpty()) "char" else oldMode)
+            }
+            return if (oldMode.isEmpty() || oldMode == OLD_TWO) all else all.take(1)
         }
-        return if (oldMode.isEmpty() || oldMode == OLD_TWO) all else all.take(1)
-    }
-
-    private companion object {
-        const val KEY = "json"
-        const val OLD_TWO = "char_duo"
     }
 }

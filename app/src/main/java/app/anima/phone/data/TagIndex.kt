@@ -126,7 +126,7 @@ data class TagSlot(val start: Int, val end: Int, val query: String, val inChoice
         private val HEAD = Regex("""^(?:\s|(?<!\\)\()*""")
         private val TAIL = Regex("""(?::[+-]?\d*\.?\d*)?(?:\s|(?<!\\)\))*$""")
 
-        private val CHOICE_WEIGHT = Regex("""^[0-9.]+\*""")
+        private val CHOICE_WEIGHT = Regex("""^(?:[~@!]?\d*-?\d*\$\$(?:[^$|{}]*\$\$)?)?(?:[0-9.]+(?:\*|::))?""")
 
         /** 커서가 낱말 밖(가중치 숫자, 메모 줄 등)에 있거나 쓴 것이 없으면 null */
         fun at(text: String, caret: Int): TagSlot? {
