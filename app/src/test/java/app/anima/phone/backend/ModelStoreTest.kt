@@ -124,6 +124,12 @@ class ModelStoreTest {
         assertEquals(2, split.missing().size)
     }
 
+    @Test fun `압축마다 생긴 폴더 안에서도 찾는다`() {
+        val end = runBlocking { split.import { source("model-1/${chip.first}" to chip.second, "old/${chip.first}" to "other".toByteArray(), "model-5/${common.first}" to common.second) }.toList() }.last()
+        assertEquals(ImportEvent.Done, end)
+        assertEquals(emptyList<ModelStore.Entry>(), split.missing())
+    }
+
     @Test fun `목록의 네 번째 칸을 읽는다`() {
         assertEquals(listOf(true, false), ModelStore.parse("aa\t1\tu0\tfolder\nbb\t2\tenc.onnx\n").map { it.folderOnly })
     }

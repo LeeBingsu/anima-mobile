@@ -78,7 +78,7 @@ internal class ModelStore(val dir: File, private val manifest: List<Entry>) {
         emit(ImportEvent.Progress(0, all.sumOf { it.size }))
         if (all.isEmpty()) return@flow emit(ImportEvent.Done)
         try {
-            val found = list()
+            val found = locate(list(), all)
             val (need, rest) = all.partition { it.path in found }
             val absent = if (all.any { it.folderOnly }) rest.filter { it.folderOnly } else rest
             val total = need.sumOf { it.size }
@@ -209,11 +209,19 @@ internal class ModelStore(val dir: File, private val manifest: List<Entry>) {
 
         fun parse(text: String) = text.lines().filter { it.isNotBlank() }.map { l -> l.split('\t').let { Entry(it[0], it[1].toLong(), it[2].trim(), it.getOrNull(3)?.trim()) } }
 
+        /** 압축을 풀 때 생긴 폴더 안에 있어도 찾는다. 바로 보이는 것이 먼저이고, 여럿이면 크기가 맞는 것을 쓴다 */
+        private fun locate(found: Map<String, Source>, wanted: List<Entry>) = buildMap {
+            for (e in wanted) {
+                val near = found.filterKeys { it == e.path || it.endsWith("/" + e.path) }.entries.sortedBy { it.key.length }.map { it.value }
+                put(e.path, near.firstOrNull { it.size == e.size } ?: near.firstOrNull() ?: continue)
+            }
+        }
+
         private fun names(files: List<Entry>) = files.take(3).joinToString { it.path } + if (files.size > 3) " 외 ${files.size - 3}개" else ""
 
         private fun gb(bytes: Long) = "%.1f".format(bytes / 1e9 + 0.05)
 
-        /** 사용자가 고른 폴더(ACTION_OPEN_DOCUMENT_TREE)의 파일들. 한 단계 아래 폴더(t/)까지 본다. */
+        /** 사용자가 고른 폴더(ACTION_OPEN_DOCUMENT_TREE)의 파일들. 세 단계 아래까지 본다(고른 폴더/압축 이름/판 이름/파일). */
         fun list(context: Context, tree: Uri): Map<String, Source> {
             val out = mutableMapOf<String, Source>()
             fun walk(id: String, prefix: String, depth: Int) {
@@ -233,7 +241,7 @@ internal class ModelStore(val dir: File, private val manifest: List<Entry>) {
                     }
                 }
             }
-            walk(DocumentsContract.getTreeDocumentId(tree), "", 1)
+            walk(DocumentsContract.getTreeDocumentId(tree), "", 3)
             return out
         }
     }

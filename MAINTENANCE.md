@@ -96,7 +96,7 @@ adb install -r build/outputs/apk/release/anima-phone-release.apk
 
 ## 모델 파일
 
-- `assets/models.tsv`의 네 번째 칸은 그 파일만의 주소입니다. v81용으로 컴파일한 파일은 이 저장소의 릴리스에서 받습니다. 이미 나간 앱이 쓰므로 릴리스의 파일을 바꾸거나 지우지 말고, 모델을 바꾸면 새 태그로 올리세요. `folder`라고 적으면 폴더에서만 넣습니다.
+- `assets/models.tsv`의 네 번째 칸이 `folder`인 파일(v81용으로 컴파일한 것)은 폴더에서만 넣습니다. 공개된 곳(저장소의 릴리스 등)에 올렸다면 그 칸에 파일 주소를 적으면 앱이 거기서 직접 받습니다. `convert/pack.py`에 주소를 주면 그렇게 적습니다.
 - 나머지는 앱이 `assets/model_source.txt`의 주소에서 받고, `assets/models.tsv`의 크기와 SHA-256으로 검사합니다.
 - 주소에 커밋이 적혀 있어, 모델 저장소를 고쳐도 이미 나간 앱은 자기에게 맞는 파일을 받습니다. 모델을 바꾸면 두 파일을 함께 고쳐야 합니다.
 - 받은 파일은 앱의 `files/models`에 있습니다. 앱을 지우면 함께 지워집니다.
