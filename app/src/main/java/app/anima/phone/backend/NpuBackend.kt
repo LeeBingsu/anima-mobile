@@ -196,11 +196,12 @@ class NpuBackend(private val context: Context) : AnimaBackend {
         if (model != ModelStore.FIRST) lines += "model $model"
         File(work, "prompt.txt").run { writeText(req.prompt); lines += "prompt $this" }
         if (req.negativePrompt.isNotBlank()) File(work, "negative.txt").run { writeText(req.negativePrompt); lines += "neg $this 1" }
+        if (req.loras.all { it.file.scheme == "file" }) loraDir.deleteRecursively() // 앱 안에 따로 두기 전에 만든 사본
         val used = req.loras.filter { it.strength != 0f }.mapIndexed { i, use ->
             val (file, id) = try {
                 localLora(use.file)
             } catch (e: Exception) {
-                throw Failure(ErrorCode.LORA_UNSUPPORTED, "LoRA 파일을 열지 못했습니다: ${displayName(use.file)}")
+                throw Failure(ErrorCode.LORA_UNSUPPORTED, if (use.file.scheme == "file") "지운 LoRA가 들어 있습니다." else "LoRA 파일을 열지 못했습니다: ${displayName(use.file)}")
             }
             val lora = try {
                 LoraFile.read(file)
@@ -234,7 +235,12 @@ class NpuBackend(private val context: Context) : AnimaBackend {
     /** 엔진은 content:// 주소를 못 여니 앱 안에 사본을 둔다. 파일과, 내용을 가리키는 열쇠를 돌려준다. */
     @Synchronized
     private fun localLora(uri: Uri): Pair<File, String> {
-        val (size, modified) = if (uri.scheme == "file") File(uri.path!!).let { it.length() to it.lastModified() } else stamp(uri)
+        if (uri.scheme == "file") { // 이미 앱 안에 있다
+            val file = File(uri.path!!)
+            if (!file.exists()) throw IOException("없는 파일")
+            return file to hash("$uri ${file.length()} ${file.lastModified()}")
+        }
+        val (size, modified) = stamp(uri)
         val id = hash("$uri $size $modified")
         val file = File(loraDir, id)
         if (!file.exists()) {

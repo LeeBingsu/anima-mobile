@@ -103,7 +103,7 @@ import kotlin.math.roundToInt
 @Composable
 fun MainScreen(
     vm: MainViewModel, onHistory: () -> Unit, onSettings: () -> Unit, onLicenses: () -> Unit,
-    onPresets: () -> Unit, onEdit: (negative: Boolean) -> Unit, onOpen: (HistoryEntry) -> Unit,
+    onPresets: () -> Unit, onEdit: (negative: Boolean) -> Unit, onLoras: () -> Unit, onOpen: (HistoryEntry) -> Unit,
 ) {
     val capsState by vm.caps.collectAsStateWithLifecycle()
     val draft by vm.draft.collectAsStateWithLifecycle()
@@ -135,7 +135,7 @@ fun MainScreen(
     )
     val problem = problemOf(vm, capsState, draft, generation, models, offer, resumable != null) { pickModels.launch(null) }
     askMetered?.let { MeteredDialog(it, left, onAccept = { download(true) }, onDecline = vm::declineMetered) }
-    val latest = history.firstOrNull()
+    val latest = history.firstOrNull()?.takeIf(vm::isRecent)
     val typing = WindowInsets.isImeVisible
 
     // 완성된 파일을 읽는 잠깐 동안만 쓴다. 다 읽거나 완성이 아니면 놓는다.
@@ -226,7 +226,7 @@ fun MainScreen(
                     QueueSection(vm, running, queue)
                     RunningSummary(running.job)
                 }
-                caps != null -> Form(vm, caps, draft, typing, onPresets, onEdit) {
+                caps != null -> Form(vm, caps, draft, typing, onPresets, onEdit, onLoras) {
                     // 그리는 동안에는 모델을 받거나 지울 수 없어 고르기만 한다
                     if (running != null && caps.choices.size > 1) {
                         SettingTitle("모델", Modifier.padding(top = 14.dp, bottom = 8.dp))
@@ -394,7 +394,7 @@ private fun WrittenText(title: String, text: String) {
 }
 
 @Composable
-private fun Form(vm: MainViewModel, caps: Capabilities, draft: Draft, typing: Boolean, onPresets: () -> Unit, onEdit: (Boolean) -> Unit, modelSection: @Composable () -> Unit) {
+private fun Form(vm: MainViewModel, caps: Capabilities, draft: Draft, typing: Boolean, onPresets: () -> Unit, onEdit: (Boolean) -> Unit, onLoras: () -> Unit, modelSection: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
         SettingTitle("프롬프트", Modifier.weight(1f))
         TextAction("프리셋", onPresets, Modifier.testTag("openPresets"))
@@ -418,7 +418,7 @@ private fun Form(vm: MainViewModel, caps: Capabilities, draft: Draft, typing: Bo
     if (caps.sizeGroups.isNotEmpty()) SizeSection(vm, caps, draft)
     else if (caps.sizes.size > 1) ChoiceRow("크기", caps.sizes, draft.size, ::sizeText, vm::setSize)
     if (caps.refModes.isNotEmpty()) ReferenceSection(vm, caps, draft)
-    if (caps.loraRankLimit > 0) LoraSection(vm, caps, draft)
+    if (caps.loraRankLimit > 0) LoraSection(vm, caps, draft, onLoras)
     modelSection()
     SeedSection(vm, draft)
     if (caps.refModes.isEmpty() || caps.loraRankLimit == 0) {
@@ -699,10 +699,10 @@ private fun Hint(text: String, color: Color = MaterialTheme.colorScheme.onSurfac
     Text(text, style = MaterialTheme.typography.bodySmall, color = color)
 
 @Composable
-private fun LoraSection(vm: MainViewModel, caps: Capabilities, draft: Draft) {
+private fun LoraSection(vm: MainViewModel, caps: Capabilities, draft: Draft, onLoras: () -> Unit) {
     val limit = MainViewModel.rankLimit(draft, caps) // 참조 그림과 두 캐릭터에 따라 달라진다
     // 안드로이드에는 safetensors 형식 이름이 없어 모든 파일을 보여 주고, 고른 뒤 백엔드가 확인한다.
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::addLora) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) vm.addLoras(it) }
     Row(
         Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
         Arrangement.SpaceBetween, Alignment.CenterVertically,
@@ -711,7 +711,13 @@ private fun LoraSection(vm: MainViewModel, caps: Capabilities, draft: Draft) {
         RowValue("랭크 합 ${draft.enabledRank} / 상한 $limit")
     }
     draft.loras.forEach { LoraRow(vm, it, fits = draft.enabledRank + it.rank <= limit) }
-    TextAction("LoRA 파일 추가", { if (vm.mayPick()) picker.launch(arrayOf("*/*")) })
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(22.dp), Alignment.CenterVertically) {
+        val copying by vm.copyingLora.collectAsStateWithLifecycle()
+        val stored by vm.storedLoras.collectAsStateWithLifecycle()
+        if (copying) Text("앱 안으로 복사하는 중", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else TextAction("LoRA 파일 추가", { if (vm.mayPick()) picker.launch(arrayOf("*/*")) })
+        TextAction(stored.orEmpty().let { if (it.isEmpty()) "LoRA 관리" else "LoRA 관리 (${it.size})" }, onLoras, Modifier.testTag("openLoras"))
+    }
     RowDivider()
 }
 

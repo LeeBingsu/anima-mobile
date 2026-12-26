@@ -23,7 +23,9 @@ import app.anima.phone.backend.Reference
 import app.anima.phone.data.Draft
 import app.anima.phone.data.HistoryEntry
 import app.anima.phone.data.ImageExporter
+import app.anima.phone.data.BadLora
 import app.anima.phone.data.LoraItem
+import app.anima.phone.data.StoredLora
 import app.anima.phone.data.PngText
 import app.anima.phone.data.Preset
 import app.anima.phone.data.PresetPart
@@ -77,6 +79,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val isFake get() = fake != null
     val history = app.history.entries
+
+    /** 만들기 화면에 보일 결과인가. 앱을 완전히 나갔다가 새로 열면 전에 본 것은 이전 결과에만 있다 */
+    private val hideBefore = app.settings.hideBefore
+    fun isRecent(entry: HistoryEntry) = entry.createdAt > hideBefore
     val generation: StateFlow<GenState> = controller.state
     val queue: StateFlow<GenQueue> = controller.queue
 
@@ -111,7 +117,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var autoSave by app.settings::autoSave
     var embed by app.settings::embed
     var wakaakaUser by app.settings::wakaakaUser
-    suspend fun wildcardList(fresh: Boolean) = app.wildcards.list(fresh)
+    suspend fun wildcardList(fresh: Boolean) = onMain { app.wildcards.list(fresh) }
+
+    // init이 곧바로 쓰므로 그보다 위에 있어야 한다
+    val presets = app.presets.items
+    private val _copyingLora = MutableStateFlow(false)
+    val copyingLora = _copyingLora.asStateFlow()
 
     private val _scenario = MutableStateFlow(fake?.scenario ?: FakeScenario.NORMAL)
     val scenario = _scenario.asStateFlow()
@@ -122,6 +133,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         refreshCapabilities()
         viewModelScope.launch { dropOldReferences() }
+        viewModelScope.launch { moveOldLoras() }
         viewModelScope.launch { app.autoSaveFailures.collect { say("갤러리에 저장하지 못했습니다. 그림은 이전 결과에 있습니다.") } }
         viewModelScope.launch {
             controller.state.collect {
@@ -308,26 +320,107 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.references.deleteExcept((_draft.value.references + waiting).map { it.image })
     }
 
-    fun addLora(file: Uri) {
-        if (_draft.value.loras.any { it.file == file }) return say("이미 목록에 있는 LoRA입니다")
+    // LoRA. 파일은 앱 안(LoraStore)에 있고, 입력에는 그 가운데 고른 것이 있다
+
+    /** 앱 안에 둔 것들. 아직 안 읽었으면 null */
+    val storedLoras = app.loras.items
+
+    /** 앱 안으로 복사하고 목록에 넣는다. 랭크 상한 안이면 켜기까지 한다. */
+    fun addLoras(sources: List<Uri>) = copyLora {
+        val problems = mutableListOf<String>()
+        var count = 0
+        for (source in sources) tryLora({ problems += it }) {
+            useLora(app.loras.add(source))
+            count++
+        }
+        if (problems.isNotEmpty()) say((listOfNotNull("LoRA ${count}개를 넣었습니다".takeIf { count > 0 }) + problems.take(2)).joinToString(". "))
+        else if (count > 1) say("LoRA ${count}개를 넣었습니다")
+    }
+
+    /** 목록에 넣고, 랭크 상한 안이면 켠다. */
+    fun useLora(item: StoredLora) {
+        if (_draft.value.loras.any { it.file == item.file }) return say("‘${item.name}’은(는) 이미 목록에 있습니다")
+        edit { it.copy(loras = it.loras + LoraItem(item.file, item.name, item.rank, true, null)) }
+        setLoraEnabled(item.file, true)
+    }
+
+    /** 그리는 중이거나 기다리는 그림이 쓰는 파일은 건드리지 않는다. */
+    fun mayChange(file: Uri): Boolean {
+        val running = (generation.value as? GenState.Running)?.job
+        val used = (queue.value.batches.flatMap { it.jobs } + listOfNotNull(running)).any { job -> job.request.loras.any { it.file == file } }
+        if (used) say("그리는 중이거나 기다리는 그림이 쓰는 LoRA입니다. 다 그린 뒤에 하세요.")
+        return !used
+    }
+
+    fun replaceLora(file: Uri, source: Uri) = copyLora {
+        val old = app.loras.items.value?.find { it.file == file } ?: return@copyLora
+        if (!mayChange(file)) return@copyLora
+        tryLora(::say) {
+            app.loras.replace(old, source)
+            edit(app.loras::sync)
+            say("‘${old.name}’의 파일을 바꿨습니다")
+        }
+    }
+
+    fun renameLora(item: StoredLora, name: String) {
+        viewModelScope.launch {
+            tryLora(::say) {
+                if (app.loras.rename(item, name.trim())) edit(app.loras::sync) else say("같은 이름이 이미 있습니다. 다른 이름을 쓰세요.")
+            }
+        }
+    }
+
+    fun deleteLora(item: StoredLora) {
+        if (!mayChange(item.file)) return
+        viewModelScope.launch {
+            app.loras.delete(item)
+            edit(app.loras::sync)
+            say("‘${item.name}’을(를) 지웠습니다")
+        }
+    }
+
+    private fun copyLora(run: suspend () -> Unit) {
+        if (_copyingLora.value) return say("LoRA를 복사하는 중입니다. 끝난 뒤에 다시 하세요.")
+        _copyingLora.value = true
         viewModelScope.launch {
             try {
-                // 앱을 다시 켜도 읽을 수 있게 권한을 붙잡아 둔다.
-                app.contentResolver.takePersistableUriPermission(file, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (e: SecurityException) {
-                Log.w("AnimaUi", "LoRA 파일 권한을 유지할 수 없음", e)
+                run()
+            } finally {
+                _copyingLora.value = false
             }
-            val info = try {
-                app.backend.inspectLora(file)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("AnimaUi", "LoRA 확인 실패", e)
-                return@launch say("LoRA 파일을 읽지 못했습니다")
+        }
+    }
+
+    private suspend fun tryLora(onProblem: (String) -> Unit, run: suspend () -> Unit) {
+        try {
+            run()
+        } catch (e: BadLora) {
+            onProblem(e.message!!)
+        } catch (e: IOException) {
+            Log.w("AnimaUi", "LoRA 저장 실패", e)
+            onProblem("LoRA 파일을 복사하지 못했습니다. 파일과 저장 공간을 확인하세요.")
+        }
+    }
+
+    /** 0.6판까지는 고른 파일의 주소만 적어 두었다. 앱 안으로 복사하고 입력과 프리셋의 주소를 바꾼다. 못 옮긴 것은 그대로 둔다. */
+    private suspend fun moveOldLoras() {
+        app.loras.load()
+        val old = (_draft.value.loras + presets.value.flatMap { it.draft.loras }).filter { it.supported && !app.loras.owns(it.file) }.map { it.file }.distinct()
+        if (old.isNotEmpty()) _copyingLora.value = true
+        val moved = mutableMapOf<Uri, StoredLora>()
+        try {
+            for (file in old) tryLora({ Log.w("AnimaUi", "옮기지 못한 LoRA: $it") }) { moved[file] = app.loras.add(file) }
+        } finally {
+            _copyingLora.value = false
+        }
+        fun Draft.move() = app.loras.sync(copy(loras = loras.map { l -> moved[l.file]?.let { l.copy(file = it.file) } ?: l }.distinctBy { it.file }))
+        edit { it.move() }
+        if (moved.isNotEmpty()) presets.value.filter { p -> p.draft.loras.any { it.file in moved } }.forEach { app.presets.put(it.copy(draft = it.draft.move())) }
+        moved.keys.forEach { file ->
+            try {
+                app.contentResolver.releasePersistableUriPermission(file, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) { // 붙잡아 둔 것이 없었다
             }
-            val item = LoraItem(file, info.name, info.rank, info.supported, info.reason)
-            edit { it.copy(loras = it.loras + item) }
-            if (info.supported) setLoraEnabled(file, true)
         }
     }
 
@@ -383,7 +476,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 지금 글이 어떻게 펼쳐지는지 몇 가지 뽑아 본다. 시드를 고정했으면 앞의 것부터 실제로 그릴 글이다. */
-    suspend fun preview(): Preview {
+    suspend fun preview(): Preview = onMain(::expandSome)
+    private suspend fun expandSome(): Preview {
         val d = _draft.value
         val caps = readyCaps()
         val seeds = List(PREVIEWS) { i -> d.seedText.toLongOrNull()?.takeIf { d.seedFixed }?.let { (it + i) and MAX_SEED } ?: randomSeed() }
@@ -400,8 +494,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // 프리셋
 
-    val presets = app.presets.items
-
     /** [id]가 있으면 그 프리셋을 지금 값으로 바꾼다. */
     fun savePreset(name: String, parts: Set<PresetPart>, id: String? = null) {
         val clean = name.trim().ifEmpty { return }
@@ -411,8 +503,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun renamePreset(preset: Preset, name: String) = name.trim().ifEmpty { null }?.let { app.presets.put(preset.copy(name = it)) }
     fun removePreset(preset: Preset) = app.presets.remove(preset.id)
     fun applyPreset(preset: Preset) {
-        edit { d -> preset.applyTo(d).let { next -> readyCaps()?.let { next.fitTo(it) } ?: next } }
-        say("프리셋 ‘${preset.name}’을(를) 불러왔습니다")
+        edit { d -> app.loras.sync(preset.applyTo(d)).let { next -> readyCaps()?.let { next.fitTo(it) } ?: next } }
+        val lost = preset.draft.loras.filter { l -> _draft.value.loras.none { it.file == l.file } }
+        say("프리셋 ‘${preset.name}’을(를) 불러왔습니다" + if (lost.isEmpty()) "" else ". 지운 LoRA는 뺐습니다: ${lost.joinToString(", ") { it.name }}")
     }
     fun prependPreset(preset: Preset) {
         val before = _draft.value
@@ -422,14 +515,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 다른 앱이나 이 앱이 png에 적어 둔 프롬프트와 설정을 불러온다. 불러왔으면 true */
     suspend fun loadFrom(image: Uri): Boolean {
-        val text = withContext(Dispatchers.IO) {
+        val text = onMain { withContext(Dispatchers.IO) {
             try {
                 app.contentResolver.openInputStream(image)?.buffered()?.use(PngText::read)
             } catch (e: Exception) { // 제공 앱이 SecurityException을 내기도 한다
                 Log.w("AnimaUi", "그림 읽기 실패", e)
                 null
             }
-        }
+        } }
         if (text == null) {
             say("이 그림에는 프롬프트가 적혀 있지 않습니다. 메신저나 SNS를 거친 그림은 적힌 글이 지워집니다.")
             return false
@@ -484,6 +577,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         return false
     }
+    /** 고른 파일의 글. 여러 이름이 든 파일이면 모두 이어 붙인다. 읽을 수 없으면 알리고 null */
+    suspend fun wildcardText(source: Uri): String? = try {
+        onFiles { open(source) { name, input -> parse(name, input) } }.values.joinToString("\n") { it.trimEnd() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) { // 제공 앱마다 다른 예외를 낸다
+        Log.w("AnimaUi", "와일드카드 읽기 실패", e)
+        say((e as? IOException)?.message ?: "파일을 읽을 수 없습니다.")
+        null
+    }
+    private fun <T> open(source: Uri, read: (String, java.io.InputStream) -> T): T {
+        val name = app.contentResolver.query(source, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: source.lastPathSegment.orEmpty().substringAfterLast('/')
+        return (app.contentResolver.openInputStream(source) ?: throw IOException("파일을 열 수 없습니다.")).use { read(name, it) }
+    }
     fun deleteWildcardFile(name: String) {
         viewModelScope.launch {
             onFiles { delete(name) }
@@ -498,13 +606,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             for (source in sources) {
                 var name = source.lastPathSegment.orEmpty().substringAfterLast('/')
                 try {
-                    count += onFiles {
-                        app.contentResolver.query(source, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                            if (it.moveToFirst()) name = it.getString(0) ?: name
-                        }
-                        val input = app.contentResolver.openInputStream(source) ?: throw IOException("파일을 열 수 없습니다.")
-                        input.use { import(name, it) }
-                    }
+                    count += onFiles { open(source) { shown, input -> name = shown; import(shown, input) } }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) { // 제공 앱마다 다른 예외를 낸다
@@ -516,7 +618,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             say((listOfNotNull("와일드카드 ${count}개를 넣었습니다".takeIf { count > 0 }) + problems.take(2)).joinToString(". "))
         }
     }
-    private suspend fun <T> onFiles(run: WildcardFolder.() -> T): T = withContext(Dispatchers.IO) { app.wildcardFiles.run() }
+    private suspend fun <T> onFiles(run: WildcardFolder.() -> T): T = onMain { withContext(Dispatchers.IO) { app.wildcardFiles.run() } }
+
+    /** 화면이 기다리는 일은 메인 스레드에서 끝낸다. 다른 스레드에서 끝나 그대로 화면의 값을 바꾸면 갱신이 빠질 수 있다 */
+    private suspend fun <T> onMain(run: suspend () -> T): T = withContext(Dispatchers.Main.immediate) { run() }
 
     fun cancelFilling() {
         fillJob?.cancel()

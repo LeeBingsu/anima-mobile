@@ -9,11 +9,13 @@ import app.anima.phone.data.HistoryEntry
 import app.anima.phone.data.HistoryStore
 import app.anima.phone.data.ImageExporter
 import app.anima.phone.data.LicenseStore
+import app.anima.phone.data.LoraStore
 import app.anima.phone.data.PresetStore
 import app.anima.phone.data.ReferenceStore
 import app.anima.phone.data.SettingsStore
 import app.anima.phone.data.TagStore
 import app.anima.phone.gen.Connection
+import app.anima.phone.gen.GenState
 import app.anima.phone.gen.GenerationController
 import app.anima.phone.gen.GenerationService
 import app.anima.phone.gen.ModelImporter
@@ -34,6 +36,7 @@ open class AnimaApplication : Application() {
     val exporter by lazy { ImageExporter(this, history) { settings.embed } }
     val presets by lazy { PresetStore(this) }
     val wildcardFiles by lazy { WildcardFolder(File(filesDir, "wildcard_files")) }
+    val loras by lazy { LoraStore(this, File(filesDir, "loras")) { backend.inspectLora(it) } }
     val drafts by lazy { DraftStore(this) }
     val references by lazy { ReferenceStore(this) }
     val licenses by lazy { LicenseStore(assets) }
@@ -62,6 +65,22 @@ open class AnimaApplication : Application() {
 
     /** 화면이 보이는 동안은 완료 알림을 띄우지 않는다. */
     var inForeground = false
+
+    /** 화면을 떠날 때 보이던 실패. 앱을 나갔다가 새로 열면 다시 보이지 않는다 */
+    private var seenFailure: GenState? = null
+
+    /** 화면이 가려질 때. 여기까지 나온 결과는 본 것이다 */
+    fun leaveScreen() {
+        inForeground = false
+        settings.seenAt = System.currentTimeMillis()
+        seenFailure = controller.state.value as? GenState.Failed
+    }
+
+    /** 앱을 완전히 나갔다가 새로 열었을 때. 전에 본 결과는 만들기 화면에 다시 보이지 않는다. 나가 있는 동안 완성된 것은 보인다 */
+    fun openFresh() {
+        settings.hideBefore = settings.seenAt
+        if (seenFailure != null && controller.state.value === seenFailure && controller.queue.value.waiting == 0) controller.acknowledge()
+    }
 
     protected open val wildcardServer get() = Wildcards.SITE
     protected open fun createBackend(): AnimaBackend = BackendProvider.create(this)
