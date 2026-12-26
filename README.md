@@ -13,11 +13,9 @@ CircleStone Labs가 만들거나 승인한 것이 아닌 비공식 앱입니다.
 ## 설치
 
 1. APK를 설치합니다.
-2. NPU용 파일 `model-1.zip`부터 `model-5.zip`까지(모두 약 1.7GB)를 폰의 새 폴더 하나에 넣고 압축을 풉니다.
-3. 앱에서 **폴더에서 넣기**로 그 폴더를 고릅니다. zip마다 폴더가 따로 생겨도 찾습니다.
-4. **모델 받기**로 칩과 무관한 나머지를 받습니다. 원작자의 [Hugging Face](https://huggingface.co/joykst96/anima-2b-snapdragon-8gen2)에서 옵니다.
+2. 앱에서 **모델 받기**를 누릅니다. 약 3.9GB이니 와이파이를 권합니다. 끊겨도 이어받습니다.
 
-3과 4는 순서를 바꿔도 됩니다. zip과 압축을 푼 원본은 넣은 뒤에 지워도 됩니다.
+이 칩용으로 컴파일한 파일은 이 저장소의 [릴리스](https://github.com/LeeBingsu/anima-mobile/releases)에서, 칩과 무관한 나머지는 원작자의 [Hugging Face](https://huggingface.co/joykst96/anima-2b-snapdragon-8gen2)에서 옵니다. 릴리스의 zip을 따로 받아 풀었다면 **폴더에서 넣기**로 넣어도 됩니다.
 
 ## 기능
 
@@ -44,7 +42,7 @@ CircleStone Labs가 만들거나 승인한 것이 아닌 비공식 앱입니다.
 - **태그 자료**(`app/src/main/assets/tags.tsv`): 한글화 기여분 CC BY-SA 4.0.
 - **APK에 든 라이브러리**: ONNX Runtime(MIT), Qualcomm AI Engine Direct(Qualcomm 라이선스). 퀄컴 라이브러리는 이 저장소에 없습니다.
 
-전문은 앱의 라이선스 화면과 `app/src/main/assets/licenses/`에 있습니다. 모델 가중치는 이 저장소에 없습니다.
+전문은 앱의 라이선스 화면과 `app/src/main/assets/licenses/`에 있습니다. 컴파일한 모델은 릴리스에 있고, 그 고지와 라이선스는 `model-5.zip`에 들어 있습니다.
 
 ## 고마운 것들
 

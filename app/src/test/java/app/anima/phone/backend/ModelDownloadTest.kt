@@ -62,6 +62,29 @@ class ModelDownloadTest {
         assertArrayEquals(bytes, File(dir, "x/renamed.bin").readBytes())
     }
 
+    @Test fun zip으로_올린_파일은_받아서_꺼내고_zip은_지운다() {
+        val inside = mapOf("turbo-v1.2b/u0.bin" to ByteArray(3_000_000) { (it * 31 + it / 977).toByte() }, "headn.onnx" to ByteArray(500) { 1 }, "NOTICE.txt" to ByteArray(9))
+        val zip = java.io.ByteArrayOutputStream().also { o -> java.util.zip.ZipOutputStream(o).use { z -> inside.forEach { (n, b) -> z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(b); z.closeEntry() } } }.toByteArray()
+        Server(files + ("m/model-1.zip" to zip)).use { server ->
+            val rows = inside.filterKeys { it != "NOTICE.txt" }.map { (p, b) -> "${sha(b)}\t${b.size}\t$p\t${server.base}m/model-1.zip\t${sha(zip)}\t${zip.size}" } + manifest.map { "${it.sha256}\t${it.size}\t${it.path}" }
+            val store = ModelStore(dir, ModelStore.parse(rows.joinToString("\n")))
+            val total = zip.size + 3_000_500L
+            server.cutAfter += zip.size / 2
+            fun get() = runBlocking { withTimeout(20_000) { store.download(http(server.base)).toList() } }
+            val events = get()
+            assertEquals(ImportEvent.Done, events.last())
+            assertEquals(ImportEvent.Progress(0, total), events.first())
+            assertEquals(ImportEvent.Progress(total, total), events[events.size - 2])
+            assertEquals("끊긴 데서 잇고, 한 번만 받는다", 2, server.seen.count { "model-1.zip" in it })
+            inside.filterKeys { it != "NOTICE.txt" }.forEach { (p, b) -> assertArrayEquals(b, File(dir, p).readBytes()) }
+            assertEquals(emptyList<ModelStore.Entry>(), store.missing())
+            assertEquals("zip과 필요 없는 파일은 남지 않는다", emptyList<String>(), dir.walk().map { it.name }.filter { "zip" in it || it == "NOTICE.txt" || it.endsWith(".part") }.toList())
+            File(dir, "headn.onnx").delete()
+            assertEquals("빠진 것만 다시 꺼낸다", ImportEvent.Done, get().last())
+            assertEquals(3, server.seen.count { "model-1.zip" in it })
+        }
+    }
+
     @Test fun 다른_판을_받아도_받다_만_조각이_남는다() {
         val files = mapOf("turbo-v1.1/u0_1024_qnn.bin" to ByteArray(2_000_000) { it.toByte() }, "turbo-v1.2/u0_1024_qnn.bin" to ByteArray(500) { it.toByte() })
         val store = ModelStore(dir, files.map { (path, bytes) -> ModelStore.Entry(sha(bytes), bytes.size.toLong(), path) })

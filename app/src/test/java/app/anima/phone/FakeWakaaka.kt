@@ -22,12 +22,10 @@ class FakeWakaaka(val docs: MutableMap<String, List<String>>, val names: Map<Str
     /** 있으면 풀릴 때까지 답하지 않는다 */
     @Volatile var hold: CountDownLatch? = null
 
-    init {
-        thread(isDaemon = true) {
-            try {
-                while (true) socket.accept().let { client -> thread(isDaemon = true) { client.use { serve(it) } } }
-            } catch (_: SocketException) {
-            }
+    private val acceptor = thread(isDaemon = true) {
+        try {
+            while (true) socket.accept().let { client -> thread(isDaemon = true) { client.use { serve(it) } } }
+        } catch (_: SocketException) {
         }
     }
 
@@ -76,6 +74,7 @@ class FakeWakaaka(val docs: MutableMap<String, List<String>>, val names: Map<Str
     override fun close() {
         hold?.countDown()
         socket.close()
+        acceptor.join() // 기다리던 accept가 끝나기 전에 온 연결은 받아 버린다
     }
 
     companion object {

@@ -10,6 +10,7 @@ import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.zip.ZipInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -30,7 +31,14 @@ internal class ModelStore(val dir: File, private val manifest: List<Entry>) {
             private set
         val folderOnly get() = source == FOLDER
 
-        constructor(sha256: String, size: Long, path: String, source: String?) : this(sha256, size, path) { this.source = source }
+        /** 이 파일이 든 zip(다섯째, 여섯째 칸이 그 SHA-256과 크기). 있으면 [source]는 zip의 주소이고, 받아서 [path]를 꺼낸다 */
+        var archive: Entry? = null
+            private set
+
+        constructor(sha256: String, size: Long, path: String, source: String?, archive: Entry? = null) : this(sha256, size, path) {
+            this.source = source
+            this.archive = archive
+        }
 
         /** 이 파일을 쓰는 판. null이면 모든 판이 같이 쓴다. 0.2판의 파일은 처음 나온 자리(맨 위 폴더)에 그대로 있고, 다른 판은 자기 폴더에 있다 */
         val model: String? get() = path.substringBefore('/', "").takeIf { it.startsWith("turbo-") } ?: FIRST.takeIf { OWN.matches(path) }
@@ -64,14 +72,14 @@ internal class ModelStore(val dir: File, private val manifest: List<Entry>) {
     fun delete(model: String) {
         val own = manifest.filter { it.model == model }
         writeVerified(readVerified().filter { it.path !in own.map(Entry::path) })
-        own.forEach { File(dir, it.path).delete(); part(it).delete() }
+        own.forEach { File(dir, it.path).delete(); part(it).delete(); it.archive?.let(::part)?.delete() }
     }
 
     private fun part(entry: Entry) = File(dir, "${entry.path}.${entry.sha256.take(8)}$PART")
 
     /**
      * 없는 것만 복사한다. 하나가 끝날 때마다 적어 두므로, 끊겨도 다음에는 남은 것부터 한다.
-     * 폴더에서만 넣을 수 있는 파일([Entry.folderOnly])이 있으면 나머지는 없어도 된다. 그것은 인터넷에서 받는다.
+     * 따로 받아 둘 수 있는 파일([Entry.source]가 있는 것)이 있으면 나머지는 없어도 된다. 그것은 인터넷에서 받는다.
      */
     fun import(model: String = first, list: () -> Map<String, Source>): Flow<ImportEvent> = flow {
         val all = missing(model)
@@ -80,7 +88,7 @@ internal class ModelStore(val dir: File, private val manifest: List<Entry>) {
         try {
             val found = locate(list(), all)
             val (need, rest) = all.partition { it.path in found }
-            val absent = if (all.any { it.folderOnly }) rest.filter { it.folderOnly } else rest
+            val absent = if (all.any { it.source != null }) rest.filter { it.source != null } else rest
             val total = need.sumOf { it.size }
             if (absent.isNotEmpty()) return@flow emit(ImportEvent.Failed("고른 폴더에 모델 파일이 없습니다: ${names(absent)}"))
             val wrong = need.filter { found.getValue(it.path).size != it.size }
@@ -141,27 +149,33 @@ internal class ModelStore(val dir: File, private val manifest: List<Entry>) {
         val (folder, need) = missing(model).partition { it.folderOnly }
         val end = if (folder.isEmpty()) ImportEvent.Done
         else ImportEvent.Failed("이제 이 폰의 NPU용 파일(${gb(folder.sumOf { it.size })}GB)이 든 폴더를 골라 넣으세요. 이 파일은 인터넷에서 받을 수 없습니다.", half = true)
-        val total = need.sumOf { it.size }
+        val units = need.map { it.archive ?: it }.distinct() // 받을 것. zip은 하나로 센다
+        val total = units.sumOf { it.size }
         if (need.isEmpty()) {
             emit(ImportEvent.Progress(0, 0))
             return@flow emit(end)
         }
         try {
-            val parts = need.associateWith(::part)
-            val keep = manifest.map(::part).toSet() // 다른 판을 받다 만 조각은 남긴다
+            val parts = units.associateWith(::part)
+            val keep = (manifest + manifest.mapNotNull { it.archive }).map(::part).toSet() // 다른 판을 받다 만 조각은 남긴다
             dir.walk().filter { it.name.endsWith(PART) && it !in keep }.toList().forEach { it.delete() }
             parts.forEach { (entry, part) -> if (part.length() > entry.size) part.delete() }
             var done = parts.values.sumOf { it.length() }
             emit(ImportEvent.Progress(done, total))
             dir.mkdirs()
             val room = dir.usableSpace + need.sumOf { File(dir, it.path).length() }
-            if (room < total - done + SPARE) return@flow emit(ImportEvent.Failed("저장 공간이 모자랍니다. ${gb(total - done + SPARE - room)}GB를 더 비워 주세요."))
+            // zip은 하나씩 받아 풀고 지우므로, 가장 큰 것 하나만큼만 더 있으면 된다
+            val want = need.sumOf { it.size } + (need.mapNotNull { it.archive }.maxOfOrNull { it.size } ?: 0) - done + SPARE
+            if (room < want) return@flow emit(ImportEvent.Failed("저장 공간이 모자랍니다. ${gb(want - room)}GB를 더 비워 주세요."))
             var told = System.nanoTime()
             for ((entry, part) in parts) {
+                val inside = need.filter { it.archive == entry }
                 val target = File(dir, entry.path)
                 target.parentFile!!.mkdirs()
-                writeVerified(readVerified().filter { it.path != entry.path })
-                target.delete()
+                if (inside.isEmpty()) {
+                    writeVerified(readVerified().filter { it.path != entry.path })
+                    target.delete()
+                }
                 val others = done - part.length()
                 http.fetch(entry, part) { size ->
                     done = others + size
@@ -171,8 +185,13 @@ internal class ModelStore(val dir: File, private val manifest: List<Entry>) {
                         emit(ImportEvent.Progress(done, total))
                     }
                 }
-                replace(part, target)
-                writeVerified(readVerified() + entry)
+                if (inside.isEmpty()) {
+                    replace(part, target)
+                    writeVerified(readVerified() + entry)
+                } else {
+                    unpack(part, inside)
+                    part.delete()
+                }
                 done = others + entry.size
             }
             emit(ImportEvent.Progress(total, total))
@@ -183,6 +202,41 @@ internal class ModelStore(val dir: File, private val manifest: List<Entry>) {
             emit(ImportEvent.Failed("받은 파일을 저장하지 못했습니다: ${e.message}"))
         }
     }.flowOn(Dispatchers.IO)
+
+    /** [zip]에서 [wanted]만 꺼내 확인하고 제자리에 둔다. */
+    private suspend fun unpack(zip: File, wanted: List<Entry>) {
+        val left = wanted.associateBy { it.path }.toMutableMap()
+        val buffer = ByteArray(1 shl 20)
+        ZipInputStream(zip.inputStream().buffered(1 shl 18)).use { from ->
+            while (left.isNotEmpty()) {
+                val entry = left.remove((from.nextEntry ?: break).name) ?: continue
+                val target = File(dir, entry.path)
+                val part = part(entry)
+                target.parentFile!!.mkdirs()
+                writeVerified(readVerified().filter { it.path != entry.path })
+                target.delete()
+                try {
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    part.outputStream().use { to ->
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val n = from.read(buffer)
+                            if (n < 0) break
+                            to.write(buffer, 0, n)
+                            digest.update(buffer, 0, n)
+                        }
+                        to.fd.sync()
+                    }
+                    if (digest.digest().joinToString("") { "%02x".format(it) } != entry.sha256) throw IOException("압축 속 파일이 다릅니다: ${entry.path}")
+                    replace(part, target)
+                } finally {
+                    part.delete()
+                }
+                writeVerified(readVerified() + entry)
+            }
+        }
+        if (left.isNotEmpty()) throw IOException("압축 속에 없습니다: ${names(left.values.toList())}")
+    }
 
     private fun readVerified(): Set<Entry> = if (verified.exists()) parse(verified.readText()).toSet() else emptySet()
 
@@ -207,7 +261,11 @@ internal class ModelStore(val dir: File, private val manifest: List<Entry>) {
         private const val STEP = 32L shl 20 // 이만큼 복사할 때마다 알린다
         private const val TELL = 250_000_000L // 받을 때는 이 시간(ns)마다 알린다
 
-        fun parse(text: String) = text.lines().filter { it.isNotBlank() }.map { l -> l.split('\t').let { Entry(it[0], it[1].toLong(), it[2].trim(), it.getOrNull(3)?.trim()) } }
+        fun parse(text: String) = text.lines().filter { it.isNotBlank() }.map { l ->
+            val c = l.trim().split('\t')
+            val source = c.getOrNull(3)
+            Entry(c[0], c[1].toLong(), c[2], source, c.getOrNull(5)?.let { size -> Entry(c[4], size.toLong(), source!!.substringAfterLast('/'), source) })
+        }
 
         /** 압축을 풀 때 생긴 폴더 안에 있어도 찾는다. 바로 보이는 것이 먼저이고, 여럿이면 크기가 맞는 것을 쓴다 */
         private fun locate(found: Map<String, Source>, wanted: List<Entry>) = buildMap {
