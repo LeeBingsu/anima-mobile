@@ -15,9 +15,6 @@ interface AnimaBackend {
     fun generate(req: GenRequest): Flow<GenEvent>
     suspend fun inspectLora(file: Uri): LoraInfo
 
-    /** 버튼을 누른 뒤 그림이 나올 때까지의 어림. 모델 올리기까지 다 넣고, 참조 그림은 처음 쓰는 것으로 친다 */
-    fun estimateSeconds(req: GenRequest): Int = 0
-
     /**
      * 사용자가 고른 폴더(ACTION_OPEN_DOCUMENT_TREE)에서 [modelId] 판에 필요한 파일을 앱 안으로 복사하고 검사한다. 취소하거나 실패해도 끝난 파일은 남아 이어서 할 수 있다.
      * [modelId] = [ModelChoice.id]. 비어 있으면 첫째 판
@@ -35,7 +32,7 @@ interface AnimaBackend {
 const val MAX_SEED = 4294967295L
 
 data class Capabilities(
-    /** 그릴 수 있는 크기 전부. 첫째가 기본 */
+    /** 골라 쓰는 크기 전부. 첫째가 기본 */
     val sizes: List<Size>,
     val plans: List<Plan>,
     /** false면 생성을 막고 이유를 보여 준다 */
@@ -63,8 +60,7 @@ data class Capabilities(
     val models: List<ModelChoice> = emptyList(),
 )
 
-/** [approxSeconds] = 이 묶음으로 한 장 그리는 시간의 어림(모델 올리기 포함, 참조·LoRA 없을 때) */
-data class SizeGroup(val id: String, val label: String, val approxSeconds: Int, val options: List<SizeOption>)
+data class SizeGroup(val id: String, val label: String, val options: List<SizeOption>)
 
 /** [ratio] = "2:3"처럼 보여 줄 이름. 실제 비율과는 조금 다를 수 있다 */
 data class SizeOption(val ratio: String, val size: Size)
@@ -87,6 +83,7 @@ data class TwoCharacters(val maxImages: Int, val loraRankLimit: Int)
 data class GenRequest(
     val prompt: String,
     val seed: Long,
+    /** [Capabilities.sizes] 가운데 하나거나 [AnySize]가 받아들이는 크기. 결과는 늘 이 크기다 */
     val size: Size,
     val planId: String,
     /** [Capabilities.maxReferences]장까지. 순서는 화면의 칸 순서 */

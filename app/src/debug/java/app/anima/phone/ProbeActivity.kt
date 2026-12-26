@@ -98,9 +98,7 @@ class ProbeActivity : Activity() {
             val caps = app.backend.capabilities()
             log("ready=${caps.modelReady} missing=${caps.missingFiles.size}")
             request.loras.forEach { log("${app.backend.inspectLora(it.file)}") }
-            val seconds = app.backend.estimateSeconds(request)
-            log("estimate $seconds s")
-            app.controller.start(GenJob(request, caps.plans.first(), refs.mapNotNull { r -> caps.refModes.find { it.id == r.mode } }, emptyList(), seconds))
+            app.controller.start(GenJob(request, caps.plans.first(), refs.mapNotNull { r -> caps.refModes.find { it.id == r.mode } }, emptyList()))
             intent.getStringExtra("cancel")?.let { s -> launch { delay(s.toLong() * 1000); log("cancel"); app.controller.cancel() } }
             val end = app.controller.state.first { state ->
                 (state as? GenState.Running)?.progress?.let { log("$it") }

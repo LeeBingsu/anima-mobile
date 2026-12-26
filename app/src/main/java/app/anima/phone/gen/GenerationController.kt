@@ -28,12 +28,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 요청과, 결과에 함께 적어 둘 표시용 정보. [seconds]는 전체 예상 시간이고 0이면 모른다.
+ * 요청과, 결과에 함께 적어 둘 표시용 정보.
  * [refModes] = 참조 그림마다의 모드([GenRequest.references]와 같은 순서), [modelLabel] = 판의 이름(하나뿐이면 ""),
  * [source] = 와일드카드를 펼치기 전의 글(펼칠 것이 없었으면 null)
  */
 data class GenJob(
-    val request: GenRequest, val plan: Plan, val refModes: List<RefMode>, val loras: List<UsedLora>, val seconds: Int,
+    val request: GenRequest, val plan: Plan, val refModes: List<RefMode>, val loras: List<UsedLora>,
     val modelLabel: String = "", val source: PromptSource? = null,
 )
 
@@ -78,6 +78,8 @@ class GenerationController(
     private val backend: AnimaBackend,
     private val history: HistoryStore,
     private val mark: File,
+    /** 결과를 앱 안에 저장한 직후마다 부른다. 여기서 실패해도 그림은 완성된 것이다 */
+    private val onSaved: suspend (HistoryEntry) -> Unit = {},
     private val holdProcess: () -> Unit,
 ) {
     /** 지난번에 앱이 종료되며 사라진, 기다리던 그림 수 */
@@ -229,7 +231,7 @@ class GenerationController(
             source = job.source,
         )
         return try {
-            GenState.Done(history.add(done.image, info))
+            GenState.Done(history.add(done.image, info).also { onSaved(it) })
         } catch (e: IOException) {
             Log.e(TAG, "결과 저장 실패", e)
             GenState.Failed(ErrorCode.INTERNAL, "그림은 완성됐지만 기기에 저장하지 못했습니다. 저장 공간을 확인하세요.")

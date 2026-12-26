@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.anima.phone.R
+import app.anima.phone.backend.AnySize
 import app.anima.phone.backend.Capabilities
 import app.anima.phone.backend.ErrorCode
 import app.anima.phone.backend.FakeScenario
@@ -344,11 +345,8 @@ fun CutNotice(info: ResultInfo) {
 private fun QueueSection(vm: MainViewModel, running: GenState.Running, queue: GenQueue) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     if (queue.total > 1) {
-        val jobs = queue.batches.flatMap { it.jobs }
-        val now = running.job.seconds * (1 - (running.progress?.fraction ?: 0f))
         Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             SettingTitle("${queue.total}장 중 ${queue.started}번째", Modifier.testTag("queue"))
-            if (running.job.seconds > 0) RowValue("약 ${roughTime((now + jobs.sumOf { it.seconds }).roundToInt())} 남음")
         }
     }
     for (batch in queue.batches) {
@@ -451,17 +449,15 @@ private fun SizeSection(vm: MainViewModel, caps: Capabilities, draft: Draft) {
         Arrangement.SpaceBetween, Alignment.CenterVertically,
     ) {
         SettingTitle("크기")
-        RowValue(draft.size?.let(::sizeText).orEmpty(), Modifier.testTag("size"))
+        RowValue(draft.finalSize?.let(::sizeText).orEmpty(), Modifier.testTag("size"))
     }
-    if (caps.sizeGroups.size > 1) {
-        // 시간은 지금 입력(참조 그림, LoRA)대로 만들 때의 것이라 생성 단추에 적힌 것과 같다.
-        val seconds = remember(draft, caps) {
-            caps.sizeGroups.associateWith { vm.estimateSeconds(draft.copy(size = caps.moveTo(it, draft.size)), caps).takeIf { s -> s > 0 } ?: it.approxSeconds }
-        }
-        Segments(caps.sizeGroups, group, { "${it.label} (약 ${seconds[it]}초)" }, Modifier.fillMaxWidth()) { vm.setSize(caps.moveTo(it, draft.size)) }
-        Spacer(Modifier.height(8.dp))
+    // null = 직접 입력
+    Segments(caps.sizeGroups + null, if (draft.customSize) null else group, { it?.label ?: "직접 입력" }, Modifier.fillMaxWidth()) {
+        if (it == null) vm.useCustomSize() else vm.setSize(caps.moveTo(it, draft.size))
     }
-    for (row in (group ?: caps.sizeGroups.first()).options.chunked(RATIOS_PER_ROW)) {
+    Spacer(Modifier.height(8.dp))
+    if (draft.customSize) CustomSize(vm, draft)
+    else for (row in (group ?: caps.sizeGroups.first()).options.chunked(RATIOS_PER_ROW)) {
         Row(Modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(6.dp)) {
             for (option in row) RatioTile(option, option.size == draft.size) { vm.setSize(option.size) }
             repeat(RATIOS_PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
@@ -470,6 +466,28 @@ private fun SizeSection(vm: MainViewModel, caps: Capabilities, draft: Draft) {
     Spacer(Modifier.height(12.dp))
     RowDivider()
 }
+
+/** 가로와 세로를 숫자로 적는다. 모델이 바로 못 그리는 크기면 어떻게 만드는지 적는다. */
+@Composable
+private fun CustomSize(vm: MainViewModel, draft: Draft) {
+    val problem = MainViewModel.sizeProblem(draft)
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        SideField(draft.widthText, vm::setWidthText, "가로", "width", problem != null)
+        Text("×")
+        SideField(draft.heightText, vm::setHeightText, "세로", "height", problem != null)
+    }
+    val size = draft.finalSize
+    if (problem != null) Hint(problem)
+    else if (size != null) remember(size) { AnySize.toDraw(size) }.let {
+        if (it != size) Hint("모델이 그릴 수 있는 크기로 맞춰 ${sizeText(it)}로 그린 뒤 ${sizeText(size)}로 바꿉니다. 크게 늘리면 조금 흐려집니다.")
+    }
+}
+
+@Composable
+private fun RowScope.SideField(text: String, onChange: (String) -> Unit, label: String, tag: String, bad: Boolean) = OutlinedTextField(
+    text, onChange, Modifier.weight(1f).testTag(tag), label = { Text(label) }, isError = bad, singleLine = true,
+    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), shape = MaterialTheme.shapes.small, colors = fieldColors(),
+)
 
 /** 비율을 글자보다 먼저 모양으로 알아보게 한다. */
 @Composable
@@ -786,14 +804,13 @@ private fun GenerateBar(
                 TextAction("이어서 만들기", vm::resumeQueue)
             }
         }
-        val seconds = remember(draft, caps) { if (caps != null && reason == null) vm.estimateSeconds(draft, caps) else 0 }
         val verb = if (running != null) "대기열에 추가" else if (failed) "다시 생성" else "생성"
         val text = if (draft.count > 1) "${draft.count}장 $verb" else verb
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (running != null) SideButton("닫기", { vm.setAdding(false) }, Modifier.testTag("closeAdding"))
             CountPicker(draft.count, vm::setCount)
             PrimaryButton(
-                if (reason == null && seconds > 0 && running == null) "$text (약 ${roughTime(seconds * draft.count)})" else text,
+                text,
                 {
                     focus.clearFocus()
                     if (running != null) vm.generate() else askThenGenerate.launch(Manifest.permission.POST_NOTIFICATIONS)

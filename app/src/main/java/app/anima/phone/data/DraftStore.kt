@@ -24,6 +24,10 @@ data class Draft(
     val prompt: String = "",
     val negativePrompt: String = "",
     val size: Size? = null,
+    /** 켜면 [size] 대신 직접 적은 크기로 만든다 */
+    val customSize: Boolean = false,
+    val widthText: String = "",
+    val heightText: String = "",
     val planId: String? = null,
     /** 고른 판(ModelChoice.id). 고른 적이 없으면 null이고, 그때는 바로 쓸 수 있는 첫 판을 쓴다 */
     val modelId: String? = null,
@@ -38,6 +42,9 @@ data class Draft(
     /** 한 번에 만들 장수 */
     val count: Int = 1,
 ) {
+    /** 만들 크기. 직접 적는 칸이 비었으면 null */
+    val finalSize: Size?
+        get() = if (!customSize) size else widthText.toIntOrNull()?.let { w -> heightText.toIntOrNull()?.let { h -> Size(w, h) } }
     val enabledRank get() = loras.filter { it.enabled }.sumOf { it.rank }
 }
 
@@ -51,6 +58,7 @@ class DraftStore(context: Context) {
             .putOpt("size", d.size?.toString()).putOpt("planId", d.planId).putOpt("modelId", d.modelId)
             .put("references", JSONArray(d.references.map { JSONObject().put("image", it.image.toString()).put("mode", it.mode) }))
             .put("twoCharacters", d.twoCharacters).put("wildcards", JSONObject(d.wildcards)).put("count", d.count)
+            .put("customSize", d.customSize).put("widthText", d.widthText).put("heightText", d.heightText)
             .put("loras", JSONArray(d.loras.map {
                 JSONObject().put("file", it.file.toString()).put("name", it.name).put("rank", it.rank)
                     .put("supported", it.supported).putOpt("reason", it.reason)
@@ -71,6 +79,9 @@ class DraftStore(context: Context) {
             prompt = o.getString("prompt"),
             negativePrompt = o.optString("negativePrompt"), // 이 값이 생기기 전에 저장한 것은 ""
             size = text("size")?.let(Size::parseSize),
+            customSize = o.optBoolean("customSize"),
+            widthText = o.optString("widthText"),
+            heightText = o.optString("heightText"),
             planId = text("planId"),
             modelId = text("modelId"),
             seedFixed = o.getBoolean("seedFixed"),

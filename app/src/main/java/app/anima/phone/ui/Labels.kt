@@ -40,13 +40,6 @@ val ErrorCode.advice
 /** 여러 장이면 몇 번째인지 붙인다. */
 fun queueTitle(text: String, queue: GenQueue) = if (queue.total > 1) "$text (${queue.started}/${queue.total})" else text
 
-/** 여러 장의 예상 시간. 어림이라 2분부터는 분으로만 적는다. */
-fun roughTime(seconds: Int): String = when {
-    seconds < 120 -> "${seconds}초"
-    seconds < 3570 -> "${(seconds + 30) / 60}분"
-    else -> ((seconds + 30) / 60).let { "${it / 60}시간" + if (it % 60 > 0) " ${it % 60}분" else "" }
-}
-
 /** 스텝 번호는 그리는 단계에서만 뜻이 있다. */
 fun progressLabel(state: GenState.Running): String {
     if (state.cancelling) return "취소하는 중"

@@ -166,7 +166,6 @@ fun ProgressCanvas(state: GenState.Running) {
 
     val time = when {
         state.cancelling -> "취소하는 중"
-        state.job.seconds > 0 -> "${elapsed / 1000}초 지남, 전체 약 ${state.job.seconds}초"
         else -> "${elapsed / 1000}초 지남"
     }
     val preview = state.progress?.preview

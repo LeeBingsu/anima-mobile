@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
 
 class ImageExporter(private val context: Context, private val history: HistoryStore) {
 
-    /** 갤러리의 Pictures/Anima에 png 원본을 그대로 복사한다. */
+    /** 갤러리의 Pictures/Anima_Mobile에 png 원본을 그대로 복사한다. */
     suspend fun saveToGallery(entry: HistoryEntry): Uri = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
@@ -57,7 +57,7 @@ class ImageExporter(private val context: Context, private val history: HistorySt
     }
 
     companion object {
-        const val ALBUM = "Anima"
+        const val ALBUM = "Anima_Mobile"
         private val FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")
     }
 }

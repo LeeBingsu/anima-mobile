@@ -1,9 +1,11 @@
 package app.anima.phone
 
 import android.app.Application
+import android.util.Log
 import app.anima.phone.backend.AnimaBackend
 import app.anima.phone.backend.BackendProvider
 import app.anima.phone.data.DraftStore
+import app.anima.phone.data.HistoryEntry
 import app.anima.phone.data.HistoryStore
 import app.anima.phone.data.ImageExporter
 import app.anima.phone.data.LicenseStore
@@ -19,6 +21,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
 /** 화면보다 오래 사는 것들을 여기 둔다. */
@@ -33,10 +36,23 @@ open class AnimaApplication : Application() {
     val tags by lazy { TagStore(assets) }
     val settings by lazy { SettingsStore(this) }
     val wildcards by lazy { Wildcards(scope, File(filesDir, "wildcards"), wildcardServer) { settings.wakaakaUser } }
-    val controller by lazy { GenerationController(scope, backend, history, File(filesDir, "generating")) { GenerationService.start(this) } }
+    val controller by lazy { GenerationController(scope, backend, history, File(filesDir, "generating"), ::autoSave) { GenerationService.start(this) } }
     val importer by lazy {
         ModelImporter(scope, backend, contentResolver, File(filesDir, "downloading"), { Connection.now(this) }) {
             GenerationService.start(this, importing = true)
+        }
+    }
+
+    /** 자동 저장에 실패할 때마다 하나씩 나온다 */
+    val autoSaveFailures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    private suspend fun autoSave(entry: HistoryEntry) {
+        if (!settings.autoSave) return
+        try {
+            exporter.saveToGallery(entry)
+        } catch (e: Exception) { // 갤러리가 내는 예외는 여러 가지다. 그림은 앱 안에 있으니 알리기만 한다
+            Log.e("AnimaGallery", "자동 저장 실패", e)
+            autoSaveFailures.tryEmit(Unit)
         }
     }
 

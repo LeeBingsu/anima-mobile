@@ -157,9 +157,6 @@ class FakeBackend(private val context: Context, private val timeScale: Float = 1
         }
     }
 
-    override fun estimateSeconds(req: GenRequest): Int =
-        timeline(req, fresh = true)?.let { (it.sumOf(Slice::millis) / 1000f).roundToInt() } ?: 0
-
     override fun generate(req: GenRequest): Flow<GenEvent> = flow {
         if (!busy.compareAndSet(false, true)) {
             emit(GenEvent.Failed(ErrorCode.INTERNAL, "이미 다른 그림을 만들고 있습니다."))
@@ -178,7 +175,7 @@ class FakeBackend(private val context: Context, private val timeScale: Float = 1
                 emit(GenEvent.Failed(ErrorCode.MODEL_MISSING, "${MODELS[model] ?: model} 모델 파일이 없습니다."))
                 return@flow
             }
-            if (SIZES.none { g -> g.options.any { it.size == req.size } }) {
+            if (AnySize.problem(req.size) != null) {
                 emit(GenEvent.Failed(ErrorCode.INTERNAL, "그릴 수 없는 크기입니다: ${req.size}"))
                 return@flow
             }
@@ -213,14 +210,13 @@ class FakeBackend(private val context: Context, private val timeScale: Float = 1
         }
     }
 
-    /** [fresh]면 참조 그림을 처음 읽는 것으로 친다. */
-    private fun timeline(req: GenRequest, fresh: Boolean = false): List<Slice>? {
+    private fun timeline(req: GenRequest): List<Slice>? {
         val steps = (if (req.size.width * req.size.height <= 512 * 512) SMALL_STEP_MILLIS else STEP_MILLIS)[req.planId] ?: return null
         return buildList {
             add(Slice(Stage.TEXT, 1, 1, 3500))
             if (req.loras.isNotEmpty()) add(Slice(Stage.LORA, 1, 1, 800))
             val count = req.references.size
-            if (count > 0 && (fresh || req.references != encodedReferences || scenario == FakeScenario.BAD_IMAGE)) {
+            if (count > 0 && (req.references != encodedReferences || scenario == FakeScenario.BAD_IMAGE)) {
                 // 인코딩은 장수와 상관없이 합쳐서 7.5초, 읽기는 장마다 1.2초
                 repeat(count) { add(Slice(Stage.REFERENCE, it + 1, count, 7500L / count + 1200)) }
             }
@@ -349,11 +345,11 @@ class FakeBackend(private val context: Context, private val timeScale: Float = 1
 
         val MODELS = linkedMapOf(ModelStore.FIRST to "터보 0.2", "turbo-v1.1" to "터보 1.1", "turbo-v1.2" to "터보 1.2", "turbo-v1.2b" to "터보 1.2b")
         val SIZES = listOf(
-            SizeGroup("1024", "1024급", 36, listOf(
+            SizeGroup("1024", "1024급", listOf(
                 SizeOption("1:1", Size(1024, 1024)), SizeOption("2:3", Size(832, 1216)), SizeOption("3:2", Size(1216, 832)),
                 SizeOption("9:16", Size(768, 1344)), SizeOption("16:9", Size(1344, 768)),
             )),
-            SizeGroup("512", "512급", 21, listOf(
+            SizeGroup("512", "512급", listOf(
                 SizeOption("1:1", Size(512, 512)), SizeOption("2:3", Size(384, 576)), SizeOption("3:2", Size(576, 384)),
                 SizeOption("9:16", Size(384, 672)), SizeOption("16:9", Size(672, 384)),
             )),

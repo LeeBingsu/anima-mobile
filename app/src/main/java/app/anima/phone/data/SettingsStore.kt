@@ -11,4 +11,9 @@ class SettingsStore(context: Context) {
     var wakaakaUser: String
         get() = prefs.getString("wakaakaUser", "")!!
         set(value) = prefs.edit { putString("wakaakaUser", value) }
+
+    /** 그림이 완성될 때마다 갤러리에도 저장한다 */
+    var autoSave: Boolean
+        get() = prefs.getBoolean("autoSave", false)
+        set(value) = prefs.edit { putBoolean("autoSave", value) }
 }

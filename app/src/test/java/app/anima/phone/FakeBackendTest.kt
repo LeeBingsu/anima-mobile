@@ -41,7 +41,7 @@ class FakeBackendTest {
         for (plan in backend.capabilities().plans) for (ref in listOf(true, false)) {
             val start = currentTime
             val events = backend.generate(request(plan.id, ref)).toList()
-            assertEquals("예상 시간", backend.estimateSeconds(request(plan.id, ref)).toDouble(), (currentTime - start) / 1000.0, 0.6)
+            assertEquals("전체", if (ref) 45.0 else 36.3, (currentTime - start) / 1000.0, 0.6)
             val done = events.last() as GenEvent.Done
             assertTrue("글 처리", done.timings.getValue(Stage.TEXT) in 2_000..4_000)
             assertTrue("모델 올리기는 한 장마다", done.timings.getValue(Stage.LOAD) in 8_000..9_000)
@@ -106,9 +106,9 @@ class FakeBackendTest {
                 assertTrue(maxOf(p.width, p.height) in 32..168)
             }
         }
-        val (large, small) = caps.sizeGroups.map { backend.estimateSeconds(request().copy(size = it.options.first().size)) }
-        assertEquals(caps.sizeGroups.map { it.approxSeconds }, listOf(large, small))
-        assertTrue(backend.generate(request().copy(size = Size(640, 640))).toList().last() is GenEvent.Failed)
+        val done = backend.generate(request().copy(size = Size(1200, 1800))).toList().last() as GenEvent.Done
+        assertEquals("직접 적은 크기", 1200 to 1800, done.image.width to done.image.height)
+        assertTrue(backend.generate(request().copy(size = Size(100, 640))).toList().last() is GenEvent.Failed)
     }
 
     @Test fun `모델 받기는 파일 중간부터 이어진다`() = runTest {

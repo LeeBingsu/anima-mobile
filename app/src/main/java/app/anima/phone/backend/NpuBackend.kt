@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
+import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
@@ -18,7 +19,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -93,7 +93,7 @@ class NpuBackend(private val context: Context) : AnimaBackend {
             val model = req.modelId.ifEmpty { store.first }
             val choice = caps.models.find { it.id == model } ?: throw Failure(ErrorCode.INTERNAL, "모르는 모델입니다: $model")
             if (!choice.ready) throw Failure(ErrorCode.MODEL_MISSING, "${choice.label} 모델 파일이 없습니다.")
-            if (req.size !in caps.sizes) throw Failure(ErrorCode.INTERNAL, "그릴 수 없는 크기입니다: ${req.size}")
+            if (AnySize.problem(req.size) != null) throw Failure(ErrorCode.INTERNAL, "그릴 수 없는 크기입니다: ${req.size}")
             val clock = Fraction(req)
             var last = GenEvent.Progress(Stage.TEXT, 0, 0, 0f)
             emit(last)
@@ -155,8 +155,6 @@ class NpuBackend(private val context: Context) : AnimaBackend {
         }
     }
 
-    override fun estimateSeconds(req: GenRequest): Int = Fraction(req).seconds
-
     override fun importModels(folder: Uri, modelId: String) = putModels { store.import(modelId.ifEmpty { store.first }) { ModelStore.list(context, folder) } }
 
     override fun downloadModels(modelId: String) = putModels { store.download(ModelDownload(modelSource), modelId.ifEmpty { store.first }) }
@@ -187,10 +185,11 @@ class NpuBackend(private val context: Context) : AnimaBackend {
         if (modes.size > RefPlan.MAX_IMAGES) throw Failure(ErrorCode.INTERNAL, "참조 그림은 ${RefPlan.MAX_IMAGES}장까지입니다.")
         if (two && modes.count { it.mode.character } > RefPlan.MAX_CHARACTERS) throw Failure(ErrorCode.INTERNAL, "두 캐릭터를 켜면 캐릭터 그림은 ${RefPlan.MAX_CHARACTERS}장까지입니다.")
         val base = if (modes.isEmpty()) "g_none" else if (two) "g_duo" else "g_tgt"
+        val drawn = AnySize.toDraw(req.size)
         val lines = mutableListOf(
-            "seed ${req.seed}", "size ${req.size.width} ${req.size.height}",
+            "seed ${req.seed}", "size ${drawn.width} ${drawn.height}",
             // 512급은 작은 그래프 하나로 처음부터 끝까지 그린다. 1024급은 앞 5스텝을 절반 크기로 그린다
-            "plan ${if (small(req.size)) "lo8" else req.planId}", "base $base", "out ${File(work, "out.rgba")}",
+            "plan ${if (small(drawn)) "lo8" else req.planId}", "base $base", "out ${File(work, "out.rgba")}",
         )
         // 0.2판은 모델 폴더에 그대로 있다
         val model = req.modelId.ifEmpty { store.first }
@@ -302,9 +301,21 @@ class NpuBackend(private val context: Context) : AnimaBackend {
 
     private fun readImage(size: Size): Bitmap {
         val file = File(work, "out.rgba")
-        return Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888).apply {
+        val from = AnySize.toDraw(size)
+        val drawn = Bitmap.createBitmap(from.width, from.height, Bitmap.Config.ARGB_8888).apply {
             copyPixelsFromBuffer(ByteBuffer.wrap(file.readBytes()))
             file.delete()
+        }
+        if (from == size) return drawn
+        // 가운데를 [size]의 비율로 잘라 맞춘다
+        val scale = maxOf(size.width.toFloat() / from.width, size.height.toFloat() / from.height)
+        return Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888).also {
+            Canvas(it).apply {
+                translate((size.width - from.width * scale) / 2, (size.height - from.height * scale) / 2)
+                scale(scale, scale)
+                drawBitmap(drawn, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+            }
+            drawn.recycle()
         }
     }
 
@@ -334,13 +345,12 @@ class NpuBackend(private val context: Context) : AnimaBackend {
             repeat(2) { add(Triple(Stage.LOAD, it + 1, 2900L)) }
             repeat(refs) { add(Triple(Stage.REFERENCE, refs + it + 1, 1200L)) }
             // 6번째 스텝은 1024²용 그래프로 바꿔 올리는 시간(약 4초)이 든다
-            if (small(req.size)) repeat(8) { add(Triple(Stage.SAMPLE, it + 1, 950L)) }
+            if (small(AnySize.toDraw(req.size))) repeat(8) { add(Triple(Stage.SAMPLE, it + 1, 950L)) }
             else repeat(8) { add(Triple(Stage.SAMPLE, it + 1, if (it < 5) 950L else if (it == 5) 8500L else 4800L)) }
             add(Triple(Stage.DECODE, 0, 1000L))
         }
         private val total = parts.sumOf { it.third }.toFloat()
         private var last = 0f
-        val seconds get() = (total / 1000).roundToInt()
 
         fun at(stage: Stage, step: Int): Float {
             val i = parts.indexOfFirst { it.first == stage && it.second == step }
@@ -357,8 +367,9 @@ class NpuBackend(private val context: Context) : AnimaBackend {
         const val LORA_COPIES = 6
         const val MAX_SIDE = 4096
 
-        /** 엔진이 이만큼 아무 말이 없으면 멈춘 것으로 본다. 정상일 때 가장 긴 침묵은 글 처리다: 보통 3초지만 600토큰을 느린 코어에서 하면 59초가 걸렸다 */
         const val NOTES = 8
+
+        /** 엔진이 이만큼 아무 말이 없으면 멈춘 것으로 본다. 정상일 때 가장 긴 침묵은 글 처리다: 보통 3초지만 600토큰을 느린 코어에서 하면 59초가 걸렸다 */
         const val SILENCE_MILLIS = 120_000L
 
         /** 512² 그래프(1,024토큰) 하나로 그릴 수 있는 크기 */
@@ -369,11 +380,11 @@ class NpuBackend(private val context: Context) : AnimaBackend {
          * 768급은 큰 그래프를 써야 해서 1024급보다 빠르지 않아 넣지 않았고, 1280급은 6,400토큰짜리 그래프가 따로 있어야 한다.
          */
         val SIZES = listOf(
-            SizeGroup("1024", "1024급", 29, listOf(
+            SizeGroup("1024", "1024급", listOf(
                 SizeOption("1:1", Size(1024, 1024)), SizeOption("2:3", Size(832, 1216)), SizeOption("3:2", Size(1216, 832)),
                 SizeOption("9:16", Size(768, 1344)), SizeOption("16:9", Size(1344, 768)),
             )),
-            SizeGroup("512", "512급", 15, listOf(
+            SizeGroup("512", "512급", listOf(
                 SizeOption("1:1", Size(512, 512)), SizeOption("2:3", Size(384, 576)), SizeOption("3:2", Size(576, 384)),
                 SizeOption("9:16", Size(384, 672)), SizeOption("16:9", Size(672, 384)),
             )),

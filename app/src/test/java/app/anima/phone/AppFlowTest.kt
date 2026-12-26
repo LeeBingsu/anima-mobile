@@ -171,7 +171,7 @@ class AppFlowTest : AppTest() {
             val node = compose.onAllNodesWithTag("progress").fetchSemanticsNodes().singleOrNull() ?: break
             fractions += (node.config[SemanticsProperties.ProgressBarRangeInfo] as ProgressBarRangeInfo).current
             for (l in listOf("모델 올리기", "3/8", "8/8")) if (shows(l)) labels += l
-            if (shows("모델 올리기") && "준비" !in labels && shows("초 지남, 전체 약 36초")) { screenshot(activity, "15_loading"); labels += "준비" }
+            if (shows("모델 올리기") && "준비" !in labels && shows("초 지남")) { screenshot(activity, "15_loading"); labels += "준비" }
             if ("8/8" in labels && "shot" !in labels) { screenshot(activity, "02_progress"); labels += "shot" }
             settle(200)
         }
@@ -186,9 +186,9 @@ class AppFlowTest : AppTest() {
         assertTrue(entry.info.timings.values.sum() in 36_000..36_500)
 
         tapText("저장")
-        waitFor("저장 알림") { shows("Anima 앨범에 저장했습니다") }
+        waitFor("저장 알림") { shows("Anima_Mobile 앨범에 저장했습니다") }
         val saved = gallery.items.values.single()
-        assertEquals("Pictures/Anima", saved.values.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
+        assertEquals("Pictures/Anima_Mobile", saved.values.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
         assertEquals(0, saved.values.getAsInteger(MediaStore.MediaColumns.IS_PENDING))
         assertArrayEquals(app.history.imageFile(entry.id).readBytes(), saved.file.readBytes())
         assertEquals(1024, BitmapFactory.decodeFile(saved.file.path).width)
@@ -278,7 +278,7 @@ class AppFlowTest : AppTest() {
         waitFor("둘째 스텝") { shows("2/8") }
         assertTrue(showsTag("preview"))
         assertFalse("단계 목록 대신 지금 단계만", shows("모델 올리기"))
-        assertTrue(shows("그리는 중 2/8") && shows("초 지남, 전체 약 36초"))
+        assertTrue(shows("그리는 중 2/8") && shows("초 지남"))
         screenshot(activity, "27_preview_early")
         val spot = compose.onNodeWithTag("preview").fetchSemanticsNode().boundsInRoot
         waitFor("마지막 스텝") { shows("8/8") }
@@ -451,11 +451,18 @@ class AppInputTest : AppTest() {
         settle()
     }
 
+    @Test fun `긴 글을 붙여넣어도 잘리지 않는다`() {
+        val text = List(1500) { "{smile $it|{2*frown|crying} $it}, tag $it" }.joinToString(",\n")
+        startGenerating(text)
+        assertEquals(text, app.drafts.load().prompt)
+        val drawn = sent.prompt
+        assertTrue("마지막 조각까지 펼친다", drawn.endsWith("tag 1499") && '{' !in drawn && drawn.lines().size == 1500)
+    }
+
     @Test fun `참조 그림을 고르고 바꾸고 지운다`() {
         pickReference(0)
         compose.onNodeWithTag("prompt").performScrollTo().performTextInput("a")
         settle()
-        compose.onNodeWithTag("generate").assertTextContains("약 45초", substring = true) // 참조를 읽는 시간까지
         generateToEnd()
         val entry = app.history.entries.value.single()
         assertEquals(listOf("캐릭터"), entry.info.refModes)

@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -35,6 +37,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.anima.phone.data.ImageExporter
 import app.anima.phone.wildcard.WildcardList
 import app.anima.phone.wildcard.Wildcards
 import kotlinx.coroutines.delay
@@ -46,7 +49,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar("설정", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp)) {
-            SettingTitle("와카아카 와일드카드", Modifier.padding(top = 12.dp))
+            AutoSave(vm)
+            RowDivider()
+            SettingTitle("와카아카 와일드카드", Modifier.padding(top = 14.dp))
             Note("와카아카에 만들어 둔 와일드카드를 프롬프트에서 \${이름}으로 불러 씁니다. 공개된 것만 읽으므로 로그인하지 않습니다.")
             WakaakaUser(vm)
             TextAction("와카아카 열기", {
@@ -67,6 +72,18 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             Note("시드를 고정하면 같은 조합이 나옵니다. 프롬프트는 폰 안에서만 펼치고, 와카아카에는 유저 아이디와 와일드카드 ID만 보냅니다.")
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+@Composable
+private fun AutoSave(vm: MainViewModel) {
+    var on by remember { mutableStateOf(vm.autoSave) }
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            SettingTitle("갤러리에 바로 저장")
+            Note("그림이 완성될 때마다 갤러리의 ${ImageExporter.ALBUM} 앨범에 저장합니다.")
+        }
+        Switch(on, { on = it; vm.autoSave = it }, Modifier.testTag("autoSave").semantics { contentDescription = "갤러리에 바로 저장" })
     }
 }
 

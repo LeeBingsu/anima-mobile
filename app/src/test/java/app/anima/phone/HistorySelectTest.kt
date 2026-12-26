@@ -61,7 +61,7 @@ class HistorySelectTest : AppTest() {
         screenshot(activity, "70_history_pick")
 
         compose.onNodeWithTag("savePicked").performClick()
-        waitFor("저장 알림") { shows("2장을 갤러리의 Anima 앨범에 저장했습니다") }
+        waitFor("저장 알림") { shows("2장을 갤러리의 Anima_Mobile 앨범에 저장했습니다") }
         val saved = gallery.items.values.toList()
         assertEquals(2, saved.size)
         assertArrayEquals("오래된 것부터", app.history.imageFile(entries[2].id).readBytes(), saved[0].file.readBytes())

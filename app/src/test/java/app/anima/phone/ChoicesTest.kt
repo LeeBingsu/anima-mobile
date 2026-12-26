@@ -1,6 +1,7 @@
 package app.anima.phone
 
 import android.graphics.BitmapFactory
+import android.provider.MediaStore
 import android.util.Size
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -11,10 +12,12 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import app.anima.phone.backend.FakeScenario
 import app.anima.phone.gen.Connection
 import app.anima.phone.gen.GenState
@@ -22,6 +25,7 @@ import app.anima.phone.gen.ImportState
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -76,7 +80,7 @@ class ChoicesTest : AppTest() {
         compose.onNodeWithTag("size").assertTextContains("384 × 672")
         compose.onNodeWithTag("ratio:9:16").assertIsSelected()
         assertEquals(Size(384, 672), app.drafts.load().size)
-        assertTrue("묶음마다의 시간", shows("1024급 (약 36초)") && shows("512급 (약 21초)"))
+        assertFalse("정해진 예상 시간은 적지 않는다", shows("(약 "))
         startGenerating()
         assertTrue(shows("384 × 672"))
         assertEquals(Size(384, 672), job.size)
@@ -84,6 +88,53 @@ class ChoicesTest : AppTest() {
         val entry = app.history.entries.value.first()
         assertEquals(384 to 672, entry.width to entry.height)
         assertEquals(384, BitmapFactory.decodeFile(app.history.imageFile(entry.id).path).width)
+    }
+
+    @Test fun `크기를 직접 적으면 그 크기로 나온다`() {
+        group("직접 입력")
+        compose.onNodeWithTag("width").assertTextContains("1024")
+        compose.onNodeWithTag("prompt").performScrollTo().performTextInput("a")
+        fun write(tag: String, text: String) {
+            compose.onNodeWithTag(tag).performScrollTo().performTextReplacement(text)
+            settle()
+        }
+        write("width", "")
+        compose.onNodeWithTag("generate").assertIsNotEnabled()
+        assertTrue(shows("가로와 세로를 입력하세요"))
+        write("width", "300")
+        write("height", "1800")
+        compose.onNodeWithTag("generate").assertIsNotEnabled()
+        assertTrue(shows("3배까지"))
+        write("width", "1200")
+        compose.onNodeWithTag("size").assertTextContains("1200 × 1800")
+        assertTrue(shows("832 × 1248로 그린 뒤 1200 × 1800로"))
+        settle(500)
+        screenshot(activity, "56_custom_size")
+        assertEquals("앱을 다시 켜도 남는다", Size(1200, 1800), app.drafts.load().finalSize)
+        startGenerating()
+        assertEquals(Size(1200, 1800), job.size)
+        waitFor("완성") { app.controller.state.value is GenState.Done }
+        val entry = app.history.entries.value.first()
+        assertEquals(1200 to 1800, entry.width to entry.height)
+        assertEquals("바로 저장은 꺼져 있다", 0, gallery.items.size)
+        waitFor("결과") { showsTag("result") }
+        group("512급")
+        compose.onNodeWithTag("size").assertTextContains("512 × 512")
+    }
+
+    @Test fun `바로 저장을 켜면 완성될 때마다 갤러리에 저장한다`() {
+        compose.onNodeWithTag("openSettings").performClick()
+        settle()
+        compose.onNodeWithTag("autoSave").performClick()
+        settle(500)
+        screenshot(activity, "57_auto_save")
+        assertTrue(app.settings.autoSave)
+        compose.onNodeWithContentDescription("뒤로").performClick()
+        settle()
+        generateToEnd()
+        val saved = gallery.items.values.single()
+        assertEquals("Pictures/Anima_Mobile", saved.values.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
+        assertArrayEquals(app.history.imageFile(app.history.entries.value.first().id).readBytes(), saved.file.readBytes())
     }
 
     /** 그림 자리가 그림과 같은 비율이고, 한 화면보다 길지 않다. */

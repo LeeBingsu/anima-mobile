@@ -8,6 +8,7 @@ import android.util.Size
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.anima.phone.AnimaApplication
+import app.anima.phone.backend.AnySize
 import app.anima.phone.backend.Capabilities
 import app.anima.phone.backend.ErrorCode
 import app.anima.phone.backend.FakeBackend
@@ -94,6 +95,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val filling = _filling.asStateFlow()
     private var fillJob: Job? = null
 
+    var autoSave by app.settings::autoSave
     var wakaakaUser by app.settings::wakaakaUser
     suspend fun wildcardList(fresh: Boolean) = app.wildcards.list(fresh)
 
@@ -106,6 +108,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         refreshCapabilities()
         viewModelScope.launch { dropOldReferences() }
+        viewModelScope.launch { app.autoSaveFailures.collect { say("갤러리에 저장하지 못했습니다. 그림은 이전 결과에 있습니다.") } }
         viewModelScope.launch {
             controller.state.collect {
                 if (it !is GenState.Running) _adding.value = false // 적던 것은 그대로 생성 화면에 남는다
@@ -219,7 +222,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setPrompt(text: String) = edit { it.copy(prompt = text) }
     fun setNegativePrompt(text: String) = edit { it.copy(negativePrompt = text) }
     fun setPlan(id: String) = edit { it.copy(planId = id) }
-    fun setSize(size: Size) = edit { it.copy(size = size) }
+    fun setSize(size: Size) = edit { it.copy(size = size, customSize = false) }
+
+    /** 크기를 직접 적는다. 처음에는 고른 크기가 적혀 있다. */
+    fun useCustomSize() = edit {
+        if (it.widthText.isNotEmpty() || it.heightText.isNotEmpty()) it.copy(customSize = true)
+        else it.copy(customSize = true, widthText = "${it.size?.width ?: ""}", heightText = "${it.size?.height ?: ""}")
+    }
+    fun setWidthText(text: String) = edit { it.copy(widthText = text.filter { c -> c in '0'..'9' }.take(SIDE_DIGITS)) }
+    fun setHeightText(text: String) = edit { it.copy(heightText = text.filter { c -> c in '0'..'9' }.take(SIDE_DIGITS)) }
     fun setModel(id: String) = edit { it.copy(modelId = id) }
     fun setRefMode(slot: Int, id: String) = edit { d ->
         d.copy(references = d.references.mapIndexed { i, r -> if (i == slot) r.copy(mode = id) else r })
@@ -357,7 +368,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val source = PromptSource(d.prompt.trim(), d.negativePrompt.trim(), text.ids)
         val changed = source.prompt != text.prompt || source.negativePrompt != text.negativePrompt
         val job = jobOf(d.copy(prompt = text.prompt, negativePrompt = text.negativePrompt), caps, seed)
-        return job.copy(source = source.takeIf { changed }, seconds = app.backend.estimateSeconds(job.request))
+        return job.copy(source = source.takeIf { changed })
     }
 
     fun setAdding(on: Boolean) {
@@ -366,9 +377,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!on) suggestions.release()
     }
 
-    /** 지금 입력으로 만들면 걸릴 시간. 0이면 모른다. 크기와 속도가 정해져 있을 때만 부른다. */
-    fun estimateSeconds(d: Draft, caps: Capabilities) = app.backend.estimateSeconds(jobOf(d, caps, seed = 0).request)
-
     private fun jobOf(d: Draft, caps: Capabilities, seed: Long): GenJob {
         val plan = caps.plans.first { it.id == d.planId }
         val model = caps.chosen(d)
@@ -376,7 +384,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val request = GenRequest(
             prompt = d.prompt.trim(),
             seed = seed,
-            size = d.size!!,
+            size = d.finalSize!!,
             planId = plan.id,
             references = if (caps.refModes.isEmpty()) emptyList() else d.references.take(caps.maxReferences),
             loras = loras.map { LoraUse(it.file, it.strength) },
@@ -384,7 +392,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             twoCharacters = usesTwo(d, caps),
             modelId = model.id,
         )
-        return GenJob(request, plan, modesOf(d, caps), loras.map { UsedLora(it.name, it.strength) }, seconds = 0, model.label)
+        return GenJob(request, plan, modesOf(d, caps), loras.map { UsedLora(it.name, it.strength) }, model.label)
     }
 
     fun cancel() = controller.cancel()
@@ -463,7 +471,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun reuse(entry: HistoryEntry, original: Boolean = false) {
         val source = entry.info.source.takeIf { original }
         val caps = readyCaps()
-        val size = Size(entry.width, entry.height).takeIf { it in caps?.sizes.orEmpty() }
+        val size = Size(entry.width, entry.height)
+        val listed = size in caps?.sizes.orEmpty()
+        val custom = !listed && AnySize.problem(size) == null
         val model = caps?.choices?.find { it.id == entry.info.modelId }
         edit { d ->
             val plans = caps?.plans.orEmpty()
@@ -475,12 +485,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 count = if (source == null) 1 else d.count,
                 seedText = entry.info.seed.toString(),
                 planId = entry.info.planId.takeIf { id -> plans.any { it.id == id } } ?: d.planId,
-                size = size ?: d.size,
+                size = if (listed) size else d.size,
+                customSize = if (listed) false else custom || d.customSize,
+                widthText = if (custom) "${size.width}" else d.widthText,
+                heightText = if (custom) "${size.height}" else d.heightText,
                 modelId = model?.id ?: d.modelId, // 아직 없는 판이어도 고른다. 다른 판으로 그리면 다른 그림이 나온다
             )
         }
         val again = listOfNotNull("참조 그림".takeIf { entry.info.refModes.isNotEmpty() }, "LoRA".takeIf { entry.info.loras.isNotEmpty() })
-        val lost = listOfNotNull("크기".takeIf { size == null }, "모델".takeIf { model == null })
+        val lost = listOfNotNull("크기".takeIf { !listed && !custom }, "모델".takeIf { model == null })
         say(
             (if (source == null) "프롬프트와 설정을 불러왔습니다." else "적은 글과 설정을 불러왔습니다. 시드가 무작위라 새 조합이 나옵니다.") +
                 (if (lost.isEmpty()) "" else " 이제 쓸 수 없는 ${lost.joinToString(", ")}: 지금 값을 그대로 씁니다.") +
@@ -505,6 +518,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         const val LEAVE_WARNING = "지금 나가면 그림이 중단될 수 있습니다. 나가려면 한 번 더 누르세요."
         private const val SEED_DIGITS = 18 // Long 범위 안
+        private const val SIDE_DIGITS = 4
         private fun randomSeed() = Random.nextLong(MAX_SEED + 1)
 
         /** 넣은 그림마다의 모드(칸 순서) */
@@ -539,11 +553,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         /** 생성할 수 없는 이유. 없으면 null */
+        /** 직접 적은 크기로 만들 수 없는 까닭 */
+        fun sizeProblem(d: Draft): String? =
+            if (!d.customSize) null else d.finalSize?.let(AnySize::problem) ?: "가로와 세로를 입력하세요.".takeIf { d.finalSize == null }
+
         fun blockedReason(d: Draft, caps: Capabilities): String? = when {
             !caps.deviceSupported -> "이 기기에서는 생성할 수 없습니다."
             !caps.modelReady -> "모델 파일이 있어야 생성할 수 있습니다."
             !caps.chosen(d).ready -> "${caps.chosen(d).label} 모델을 받거나 다른 모델을 고르세요."
-            d.size == null || caps.plans.none { it.id == d.planId } -> "크기나 속도를 고를 수 없습니다."
+            !d.customSize && d.size == null || caps.plans.none { it.id == d.planId } -> "크기나 속도를 고를 수 없습니다."
+            sizeProblem(d) != null -> sizeProblem(d)
             stripCommentLines(d.prompt).isBlank() -> "프롬프트를 입력하세요."
             Template.problem(d.prompt) != null -> "프롬프트: ${Template.problem(d.prompt)}."
             Template.problem(d.negativePrompt) != null -> "부정 프롬프트: ${Template.problem(d.negativePrompt)}."
