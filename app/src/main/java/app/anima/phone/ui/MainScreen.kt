@@ -479,7 +479,7 @@ private fun CustomSize(vm: MainViewModel, draft: Draft) {
     val size = draft.finalSize
     if (problem != null) Hint(problem)
     else if (size != null) remember(size) { AnySize.toDraw(size) }.let {
-        if (it != size) Hint("모델이 그릴 수 있는 크기로 맞춰 ${sizeText(it)}로 그린 뒤 ${sizeText(size)}로 바꿉니다. 크게 늘리면 조금 흐려집니다.")
+        if (it != size) Hint("모델이 그릴 수 있는 한도에 맞춰 ${sizeText(it)} 크기로 그린 뒤 ${sizeText(size)} 크기로 바꿉니다. 크게 늘리면 조금 흐려집니다.")
     }
 }
 

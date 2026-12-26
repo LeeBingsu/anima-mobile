@@ -107,7 +107,7 @@ class ChoicesTest : AppTest() {
         assertTrue(shows("3배까지"))
         write("width", "1200")
         compose.onNodeWithTag("size").assertTextContains("1200 × 1800")
-        assertTrue(shows("832 × 1248로 그린 뒤 1200 × 1800로"))
+        assertTrue(shows("832 × 1248 크기로 그린 뒤 1200 × 1800 크기로"))
         settle(500)
         screenshot(activity, "56_custom_size")
         assertEquals("앱을 다시 켜도 남는다", Size(1200, 1800), app.drafts.load().finalSize)

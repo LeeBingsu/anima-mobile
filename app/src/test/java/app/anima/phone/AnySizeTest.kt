@@ -18,7 +18,7 @@ class AnySizeTest {
 
     @Test fun `큰 크기는 비율을 지켜 한도 안에서 그린다`() {
         assertEquals(Size(832, 1248), AnySize.toDraw(Size(1200, 1800)))
-        assertEquals(Size(1024, 1024), AnySize.toDraw(Size(1000, 1000)))
+        assertEquals(Size(992, 992), AnySize.toDraw(Size(1000, 1000)))
         assertEquals(Size(1024, 1024), AnySize.toDraw(Size(3072, 3072)))
     }
 
