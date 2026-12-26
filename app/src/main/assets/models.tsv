@@ -1,13 +1,13 @@
-197d038f062d5e262e6fe3850641f591734e741d477cb4b9c7c3b65550d1e253	18897	turbo-v1.2b/p0_512.onnx	folder
-29210fa8f7c6be83f170be772373b1fcc002cbd418794acab16f93ef02697b22	15952	turbo-v1.2b/p0_1024.onnx	folder
-12cb1cce556107e25fc9a604cf24b989c08c0c76ba22d8e47b78a760a2f0c982	18105	turbo-v1.2b/p1_512.onnx	folder
-c0f032de6b7a42d393c8d57bfb1b3d75fdd98799df4344c32677e16c2fc4f118	17633	turbo-v1.2b/p1_1024.onnx	folder
-9affda4f2ed914cb1e69617f9d2dc8cdf036f946a5f5311a5ca14eec5fd23de7	527405056	turbo-v1.2b/u0_1024_qnn.bin	folder
-42ed18199c9c715cae0462bab1e529468051bd50a362a5a9d2f2e397c4776530	527339520	turbo-v1.2b/u1_1024_qnn.bin	folder
-4698f3106018f7be7c0f8a6fca0121a798b393bdbf0af67ff8f2922d9f18e20d	534052864	turbo-v1.2b/u2_1024_qnn.bin	folder
-cd732cfaf144aaf448d1b4b64cc71e6867c9190032d921168e59584bde9d1ba3	525844480	turbo-v1.2b/u3_1024_qnn.bin	folder
-7ace9f2e2ac934a2ea65454c930ac8c5e4d42b73fba25ed553e959900015201b	910	headn.onnx	folder
-039d71f2d1d174e887dcb5b0382d0bfd239c6df5c46c072cafd2de0e017b226d	55701504	headn_qnn.bin	folder
+197d038f062d5e262e6fe3850641f591734e741d477cb4b9c7c3b65550d1e253	18897	turbo-v1.2b/p0_512.onnx	https://github.com/LeeBingsu/anima-mobile/releases/download/model-turbo-v1.2b-v81-1/p0_512.onnx
+29210fa8f7c6be83f170be772373b1fcc002cbd418794acab16f93ef02697b22	15952	turbo-v1.2b/p0_1024.onnx	https://github.com/LeeBingsu/anima-mobile/releases/download/model-turbo-v1.2b-v81-1/p0_1024.onnx
+12cb1cce556107e25fc9a604cf24b989c08c0c76ba22d8e47b78a760a2f0c982	18105	turbo-v1.2b/p1_512.onnx	https://github.com/LeeBingsu/anima-mobile/releases/download/model-turbo-v1.2b-v81-1/p1_512.onnx
+c0f032de6b7a42d393c8d57bfb1b3d75fdd98799df4344c32677e16c2fc4f118	17633	turbo-v1.2b/p1_1024.onnx	https://github.com/LeeBingsu/anima-mobile/releases/download/model-turbo-v1.2b-v81-1/p1_1024.onnx
+9affda4f2ed914cb1e69617f9d2dc8cdf036f946a5f5311a5ca14eec5fd23de7	527405056	turbo-v1.2b/u0_1024_qnn.bin	https://github.com/LeeBingsu/anima-mobile/releases/download/model-turbo-v1.2b-v81-1/u0_1024_qnn.bin
+42ed18199c9c715cae0462bab1e529468051bd50a362a5a9d2f2e397c4776530	527339520	turbo-v1.2b/u1_1024_qnn.bin	https://github.com/LeeBingsu/anima-mobile/releases/download/model-turbo-v1.2b-v81-1/u1_1024_qnn.bin
+4698f3106018f7be7c0f8a6fca0121a798b393bdbf0af67ff8f2922d9f18e20d	534052864	turbo-v1.2b/u2_1024_qnn.bin	https://github.com/LeeBingsu/anima-mobile/releases/download/model-turbo-v1.2b-v81-1/u2_1024_qnn.bin
+cd732cfaf144aaf448d1b4b64cc71e6867c9190032d921168e59584bde9d1ba3	525844480	turbo-v1.2b/u3_1024_qnn.bin	https://github.com/LeeBingsu/anima-mobile/releases/download/model-turbo-v1.2b-v81-1/u3_1024_qnn.bin
+7ace9f2e2ac934a2ea65454c930ac8c5e4d42b73fba25ed553e959900015201b	910	headn.onnx	https://github.com/LeeBingsu/anima-mobile/releases/download/model-turbo-v1.2b-v81-1/headn.onnx
+039d71f2d1d174e887dcb5b0382d0bfd239c6df5c46c072cafd2de0e017b226d	55701504	headn_qnn.bin	https://github.com/LeeBingsu/anima-mobile/releases/download/model-turbo-v1.2b-v81-1/headn_qnn.bin
 ee9edec80c1c17145a4e09c6b6950f3bc25a38395d423d3f1dc9364e335a7f3a	77288162	enc.onnx
 aea1884bfa94060135b082deb902a802ecbd340f2b6afc9139f589c4137f3586	93158674	head.onnx
 6952bc2a0a703572e23474139a4cf5a7bf378e6f8297e9c28b6ff1e8bf35cb0a	268	freq.bin

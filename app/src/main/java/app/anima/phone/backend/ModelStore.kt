@@ -25,11 +25,12 @@ import kotlinx.coroutines.flow.flowOn
  */
 internal class ModelStore(val dir: File, private val manifest: List<Entry>) {
     data class Entry(val sha256: String, val size: Long, val path: String) {
-        /** 인터넷 주소가 없어 폴더에서만 넣을 수 있는 파일(models.tsv의 네 번째 칸이 "folder"). 이 폰의 NPU용으로 컴파일한 묶음이다 */
-        var folderOnly = false
+        /** 이 파일만의 인터넷 주소(models.tsv의 네 번째 칸). 없으면 model_source.txt의 주소 + [path]이고, "folder"이면 폴더에서만 넣는다 */
+        var source: String? = null
             private set
+        val folderOnly get() = source == FOLDER
 
-        constructor(sha256: String, size: Long, path: String, folderOnly: Boolean) : this(sha256, size, path) { this.folderOnly = folderOnly }
+        constructor(sha256: String, size: Long, path: String, source: String?) : this(sha256, size, path) { this.source = source }
 
         /** 이 파일을 쓰는 판. null이면 모든 판이 같이 쓴다. 0.2판의 파일은 처음 나온 자리(맨 위 폴더)에 그대로 있고, 다른 판은 자기 폴더에 있다 */
         val model: String? get() = path.substringBefore('/', "").takeIf { it.startsWith("turbo-") } ?: FIRST.takeIf { OWN.matches(path) }
@@ -197,6 +198,7 @@ internal class ModelStore(val dir: File, private val manifest: List<Entry>) {
 
     companion object {
         const val FIRST = "turbo-v0.2"
+        const val FOLDER = "folder"
 
         /** 맨 위 폴더의 파일 가운데 0.2판만 쓰는 것: 컴파일된 블록, 마지막 층, 변조값 */
         private val OWN = Regex("""[pu]\d_\d+.*|final_w\.bin|\w+mods(_\w+)?\.bin""")
@@ -205,7 +207,7 @@ internal class ModelStore(val dir: File, private val manifest: List<Entry>) {
         private const val STEP = 32L shl 20 // 이만큼 복사할 때마다 알린다
         private const val TELL = 250_000_000L // 받을 때는 이 시간(ns)마다 알린다
 
-        fun parse(text: String) = text.lines().filter { it.isNotBlank() }.map { l -> l.split('\t').let { Entry(it[0], it[1].toLong(), it[2].trim(), it.getOrNull(3)?.trim() == "folder") } }
+        fun parse(text: String) = text.lines().filter { it.isNotBlank() }.map { l -> l.split('\t').let { Entry(it[0], it[1].toLong(), it[2].trim(), it.getOrNull(3)?.trim()) } }
 
         private fun names(files: List<Entry>) = files.take(3).joinToString { it.path } + if (files.size > 3) " 외 ${files.size - 3}개" else ""
 

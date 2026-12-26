@@ -104,7 +104,7 @@ class ModelStoreTest {
     private val chip = "turbo-v1.2b/u0_1024_qnn.bin" to "npu".toByteArray()
     private val common = "enc.onnx" to "encoder".toByteArray()
     private val split get() = ModelStore(dir, listOf(
-        ModelStore.Entry(sha(chip.second), chip.second.size.toLong(), chip.first, folderOnly = true),
+        ModelStore.Entry(sha(chip.second), chip.second.size.toLong(), chip.first, ModelStore.FOLDER),
         ModelStore.Entry(sha(common.second), common.second.size.toLong(), common.first),
     ))
     private fun source(vararg f: Pair<String, ByteArray>) = f.associate { (p, b) -> p to ModelStore.Source(b.size.toLong()) { b.inputStream() } }

@@ -11,7 +11,7 @@
 | `export.py` · `compile.py` | ONNX 만들기, 컴파일, 껍데기 잇기 |
 | `head.py` | 픽셀 디코더를 NPU용으로 다시 조립 |
 | `check.py` | 양자화한 묶음과 컴파일한 묶음을 기준과 비교 |
-| `pack.py` | `models.tsv`와 폰에 옮길 zip 만들기 |
+| `pack.py` | `models.tsv`와 폰에 옮길 zip 만들기. 주소를 주면 앱이 거기서 직접 받으므로, zip 속 파일을 그 릴리스에 올린다 |
 
 ## 순서
 
@@ -27,7 +27,7 @@ python export.py compile --src src --out ctx
 python export.py merge --src ctx --out ctx
 python head.py $M/head.onnx src/headn.onnx && python compile.py ctx src/headn.onnx
 python check.py --ckpt $C --models $M --sub turbo-v1.2b --src src --ctx ctx0.bin --out compare.png
-python pack.py 원래_models.tsv $M ctx turbo-v1.2b ../app/src/main/assets/models.tsv anima-s26u.zip
+python pack.py 원래_models.tsv $M ctx turbo-v1.2b ../app/src/main/assets/models.tsv anima-s26u.zip https://github.com/LeeBingsu/anima-mobile/releases/download/<태그>/
 ```
 
 다른 터보 판(1.1, 1.2)은 체크포인트와 `--sub`만 바꾸면 됩니다. 다른 칩은 `compile.py`의 `--soc`, `--arch`와 앱의 QNN 라이브러리를 바꿉니다.

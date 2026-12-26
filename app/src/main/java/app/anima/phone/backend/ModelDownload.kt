@@ -15,7 +15,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
- * 파일 하나를 [base] + 경로에서 [part]로 받는다. 받던 것이 있으면 그 뒤부터 이어받고, 다 받으면 디스크에서 다시 읽어 SHA-256을 확인한다.
+ * 파일 하나를 [base] + 경로(또는 그 파일만의 주소)에서 [part]로 받는다. 받던 것이 있으면 그 뒤부터 이어받고, 다 받으면 디스크에서 다시 읽어 SHA-256을 확인한다.
  * 연결이 끊기면 스스로 다시 잇는다. 한 바이트도 못 받은 채 [TRIES]번 이어지면 그만둔다.
  */
 internal class ModelDownload(private val base: String, private val stallMillis: Int = 30_000, private val pause: suspend (Long) -> Unit = { delay(it) }) {
@@ -49,7 +49,7 @@ internal class ModelDownload(private val base: String, private val stallMillis: 
 
     private suspend fun stream(entry: ModelStore.Entry, part: File, received: suspend (Long) -> Unit) = coroutineScope {
         val had = part.length()
-        val http = URL(base + entry.path).openConnection() as HttpURLConnection
+        val http = URL(entry.source ?: (base + entry.path)).openConnection() as HttpURLConnection
         http.connectTimeout = 15_000
         http.readTimeout = stallMillis
         http.useCaches = false

@@ -54,6 +54,14 @@ class ModelDownloadTest {
         assertEquals(2, server.seen.size)
     }
 
+    @Test fun 자기_주소가_있는_파일은_거기서_받는다() {
+        val (path, bytes) = files.entries.first { it.key == "t/b.bin" }
+        val store = ModelStore(dir, listOf(ModelStore.Entry(sha(bytes), bytes.size.toLong(), "x/renamed.bin", server.base + path)))
+        val events = runBlocking { withTimeout(20_000) { store.download(http("http://127.0.0.1:1/")).toList() } }
+        assertEquals(ImportEvent.Done, events.last())
+        assertArrayEquals(bytes, File(dir, "x/renamed.bin").readBytes())
+    }
+
     @Test fun 다른_판을_받아도_받다_만_조각이_남는다() {
         val files = mapOf("turbo-v1.1/u0_1024_qnn.bin" to ByteArray(2_000_000) { it.toByte() }, "turbo-v1.2/u0_1024_qnn.bin" to ByteArray(500) { it.toByte() })
         val store = ModelStore(dir, files.map { (path, bytes) -> ModelStore.Entry(sha(bytes), bytes.size.toLong(), path) })
