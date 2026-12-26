@@ -18,7 +18,8 @@ internal class EngineProcess(libs: File, models: File, work: File, job: File, pr
     init {
         // 퀄컴 라이브러리가 찾는 libcdsprpc.so는 폰의 /vendor/lib64에 있다. 매니페스트의 uses-native-library는 앱 프로세스에만 통한다.
         process = ProcessBuilder("$libs/libanima_engine.so", models.path, work.path, job.path).redirectErrorStream(true).apply {
-            environment()["LD_LIBRARY_PATH"] = "$libs:/vendor/lib64"
+            // /vendor/lib64에는 이름이 같은 벤더용 libc++ 등이 있어, 먼저 찾으면 시스템 라이브러리와 엇갈려 시작도 못 한다(S26 Ultra에서 확인). 시스템 것이 먼저다
+            environment()["LD_LIBRARY_PATH"] = "$libs:/system/lib64:/vendor/lib64"
             environment()["ADSP_LIBRARY_PATH"] = libs.path
         }.start()
         thread(name = "anima-engine") {
