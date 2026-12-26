@@ -117,7 +117,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var autoSave by app.settings::autoSave
     var embed by app.settings::embed
     var wakaakaUser by app.settings::wakaakaUser
-    suspend fun wildcardList(fresh: Boolean) = app.wildcards.list(fresh)
+    suspend fun wildcardList(fresh: Boolean) = onMain { app.wildcards.list(fresh) }
 
     // init이 곧바로 쓰므로 그보다 위에 있어야 한다
     val presets = app.presets.items
@@ -476,7 +476,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 지금 글이 어떻게 펼쳐지는지 몇 가지 뽑아 본다. 시드를 고정했으면 앞의 것부터 실제로 그릴 글이다. */
-    suspend fun preview(): Preview {
+    suspend fun preview(): Preview = onMain(::expandSome)
+    private suspend fun expandSome(): Preview {
         val d = _draft.value
         val caps = readyCaps()
         val seeds = List(PREVIEWS) { i -> d.seedText.toLongOrNull()?.takeIf { d.seedFixed }?.let { (it + i) and MAX_SEED } ?: randomSeed() }
@@ -514,14 +515,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 다른 앱이나 이 앱이 png에 적어 둔 프롬프트와 설정을 불러온다. 불러왔으면 true */
     suspend fun loadFrom(image: Uri): Boolean {
-        val text = withContext(Dispatchers.IO) {
+        val text = onMain { withContext(Dispatchers.IO) {
             try {
                 app.contentResolver.openInputStream(image)?.buffered()?.use(PngText::read)
             } catch (e: Exception) { // 제공 앱이 SecurityException을 내기도 한다
                 Log.w("AnimaUi", "그림 읽기 실패", e)
                 null
             }
-        }
+        } }
         if (text == null) {
             say("이 그림에는 프롬프트가 적혀 있지 않습니다. 메신저나 SNS를 거친 그림은 적힌 글이 지워집니다.")
             return false
@@ -617,7 +618,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             say((listOfNotNull("와일드카드 ${count}개를 넣었습니다".takeIf { count > 0 }) + problems.take(2)).joinToString(". "))
         }
     }
-    private suspend fun <T> onFiles(run: WildcardFolder.() -> T): T = withContext(Dispatchers.IO) { app.wildcardFiles.run() }
+    private suspend fun <T> onFiles(run: WildcardFolder.() -> T): T = onMain { withContext(Dispatchers.IO) { app.wildcardFiles.run() } }
+
+    /** 화면이 기다리는 일은 메인 스레드에서 끝낸다. 다른 스레드에서 끝나 그대로 화면의 값을 바꾸면 갱신이 빠질 수 있다 */
+    private suspend fun <T> onMain(run: suspend () -> T): T = withContext(Dispatchers.Main.immediate) { run() }
 
     fun cancelFilling() {
         fillJob?.cancel()
