@@ -57,6 +57,7 @@ class Quant(M.Model):
                 r = h
                 for b in range(g * 7, g * 7 + 7): r = self.base.block(z, b, r, ctx, ctxv, mods[b], rope, lora, ref, {} if keep is not None else None)
                 self.stat.append(float((y - r).norm() / r.norm())); print(f"묶음 {g} {'1024' if z else '512'}: 상대 오차 {self.stat[-1] * 100:.2f}%  {time.time() - t:.0f}s", flush=True)
+            self.ss = {}  # 램 16GB에서는 묶음을 하나씩만 올린다
             h = y
         return h
 

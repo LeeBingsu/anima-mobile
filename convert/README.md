@@ -22,7 +22,7 @@
 ```sh
 ./text $M prompts/0.txt - ctx0.bin        # text_main.cpp를 빌드한 것. 프롬프트마다. 둘째 자리는 부정 프롬프트
 python calibrate.py --ckpt $C --models $M --sub turbo-v1.2b --ctx ctx?.bin --ref a.png b.png --lora x.safetensors --out ranges.json
-python export.py onnx --ckpt $C --models $M --ranges ranges.json --src src
+python export.py onnx --ckpt $C --models $M --sub turbo-v1.2b --ranges ranges.json --src src
 python export.py compile --src src --out ctx
 python export.py merge --src ctx --out ctx
 python head.py $M/head.onnx src/headn.onnx && python compile.py ctx src/headn.onnx

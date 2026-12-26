@@ -55,11 +55,11 @@ def merge(a, b, out):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(); p.add_argument("what", choices=["onnx", "compile", "merge"])
     for k in ("ckpt", "models", "ranges"): p.add_argument("--" + k)
-    p.add_argument("--src", required=True); p.add_argument("--out"); p.add_argument("--groups", default="0123")
+    p.add_argument("--src", required=True); p.add_argument("--out"); p.add_argument("--groups", default="0123"); p.add_argument("--sub", default="")
     a = p.parse_args(); groups = [int(c) for c in a.groups]
     if a.what == "onnx":
         import model
-        m = model.Model(a.ckpt, a.models); os.makedirs(a.src, exist_ok=True)
+        m = model.Model(a.ckpt, a.models, a.sub); os.makedirs(a.src, exist_ok=True)
         for z, px in enumerate((512, 1024)):
             R = ranges(a.ranges, z)
             for g in groups:
