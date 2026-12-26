@@ -182,7 +182,7 @@ class WildcardFolder(private val dir: File) : WildcardFiles {
                         val old = item?.takeIf { dash.isEmpty() }
                         if (old == null) while (path.isNotEmpty() && path.last().first > indent) path.removeLast()
                         val list = out.getOrPut(path.joinToString("/") { it.second }.ifEmpty { fileName }) { mutableListOf() }
-                        if (old != null) list.removeLast()
+                        if (old != null) list.removeAt(list.lastIndex)
                         val now = Pair(if (key == "weight") scalar(value) else old?.first, if (key == "weight") old?.second.orEmpty() else scalar(value))
                         list += now.first?.toDoubleOrNull()?.let { "$it::${now.second}" } ?: now.second
                         item = now
