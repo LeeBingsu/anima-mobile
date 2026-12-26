@@ -1,0 +1,37 @@
+"""앱에 넣을 목록(models.tsv)과 폰에 옮길 압축 파일을 만든다.
+
+pack.py <원래 models.tsv> <모델 폴더> <NPU 파일 폴더> <판 이름> <나올 models.tsv> <나올 zip>
+NPU 파일 폴더에는 u*_1024_qnn.bin, p*.onnx, headn.onnx, headn_qnn.bin이 있어야 한다. 칩과 무관한 파일은 원래 목록의 줄을 그대로 쓴다.
+"""
+import hashlib, os, re, sys, zipfile
+
+old, models, npu, sub, out, dst = sys.argv[1:]
+CHIP = re.compile(r"(u\d_1024_qnn\.bin|p\d_\d+\.onnx|headn\.onnx|headn_qnn\.bin)$")
+OWN = re.compile(r"(final_w\.bin|\w+mods(_\w+)?\.bin)$")  # 맨 위 폴더에 있는 0.2판의 것
+
+
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        while b := f.read(1 << 22): h.update(b)
+    return h.hexdigest()
+
+
+rows = []
+for l in open(old).read().split("\n"):
+    if not l.strip(): continue
+    s, n, p = l.strip().split("\t")[:3]
+    d, _, f = p.rpartition("/")
+    if CHIP.match(f) or (d.startswith("turbo-") and d != sub) or (not d and OWN.match(f)): continue
+    assert os.path.getsize(f"{models}/{p}") == int(n) and sha(f"{models}/{p}") == s, p
+    rows.append(f"{s}\t{n}\t{p}")
+chip = sorted(f for f in os.listdir(npu) if CHIP.match(f))
+assert len(chip) == 10, chip
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as z:
+    for f in chip:
+        p = f if f.startswith("headn") else f"{sub}/{f}"
+        rows.append(f"{sha(f'{npu}/{f}')}\t{os.path.getsize(f'{npu}/{f}')}\t{p}\tfolder"); z.write(f"{npu}/{f}", p)
+    here = os.path.dirname(os.path.abspath(__file__))
+    z.write(f"{here}/../legal/NOTICE-model.txt", "NOTICE.txt"); z.write(f"{here}/../legal/src/anima_LICENSE.md", "LICENSE-circlestone.md"); z.write(f"{here}/../legal/src/nvidia.pdf", "LICENSE-nvidia.pdf")
+open(out, "w", newline="\n").write("\n".join(rows) + "\n")
+print(f"{len(rows)}개, zip {os.path.getsize(dst) / 2**30:.2f} GiB")
