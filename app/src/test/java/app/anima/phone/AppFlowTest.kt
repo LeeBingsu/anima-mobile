@@ -328,11 +328,15 @@ class AppFlowTest : AppTest() {
         assertFalse(keepsOn())
     }
 
+    @Test fun `그리는 중이 아니면 뒤로 가기 한 번에 앱을 닫는다`() {
+        activity.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+        assertTrue(activity.isFinishing)
+    }
+
     @Test fun `그리는 중 뒤로 가기는 한 번 알리고 또 누르면 나간다`() {
         val dispatcher = activity.onBackPressedDispatcher
         fun back() { activity.runOnUiThread { dispatcher.onBackPressed() }; settle() }
         fun warned() = shows("나가려면 한 번 더 누르세요")
-        assertFalse("그리는 중이 아니면 바로 나간다", dispatcher.hasEnabledCallbacks())
         startGenerating()
 
         tapText("이전 결과")
@@ -351,7 +355,6 @@ class AppFlowTest : AppTest() {
 
         waitFor("완성") { app.controller.state.value is GenState.Done }
         settle()
-        assertFalse(dispatcher.hasEnabledCallbacks())
 
         startGenerating()
         back()
@@ -637,7 +640,7 @@ class AppInputTest : AppTest() {
         compose.onNodeWithContentDescription("style 켜기").assertIsNotEnabled()
         addLora(safetensors("huge", 128))
         waitFor("못 쓰는 이유") { shows("랭크가 상한 64보다 큽니다") }
-        compose.onNodeWithContentDescription("huge 켜기").assertIsNotEnabled()
+        assertEquals("못 쓰는 파일은 앱 안에 두지 않는다", listOf("face", "style"), app.loras.items.value!!.map { it.name })
         compose.onNodeWithText("LoRA 파일 추가").performScrollTo()
         settle(3000)
         screenshot(activity, "09_lora")

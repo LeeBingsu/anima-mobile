@@ -58,7 +58,10 @@ class WildcardFolder(private val dir: File) : WildcardFiles {
      * txt, yaml, json이나 그것들이 든 zip을 넣는다. 같은 이름은 바꾼다. 넣은 이름의 수를 돌려준다.
      * @throws IOException 읽을 수 없거나 와일드카드가 없을 때
      */
-    fun import(fileName: String, input: InputStream): Int {
+    fun import(fileName: String, input: InputStream): Int = parse(fileName, input).onEach { (name, text) -> write(name, text) }.size
+
+    /** 넣지 않고 이름마다의 글만 돌려준다. */
+    fun parse(fileName: String, input: InputStream): Map<String, String> {
         val found = LinkedHashMap<String, String>()
         if (fileName.endsWith(".zip", ignoreCase = true)) {
             var total = 0L
@@ -86,8 +89,7 @@ class WildcardFolder(private val dir: File) : WildcardFiles {
         }
         val usable = found.filter { (name, text) -> cleanName(name) != null && linesOf(text).isNotEmpty() }
         if (usable.isEmpty()) throw IOException("와일드카드가 들어 있지 않습니다.")
-        usable.forEach { (name, text) -> write(name, text) }
-        return usable.size
+        return usable
     }
 
     private fun readable(path: String) = path.substringAfterLast('.', "").lowercase() in setOf("txt", "yaml", "yml", "json")

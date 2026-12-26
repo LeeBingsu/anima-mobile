@@ -54,7 +54,7 @@ fun WildcardFilesScreen(vm: MainViewModel, onBack: () -> Unit) {
         TopBar("내 와일드카드", onBack)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             item {
-                Note("한 줄에 하나씩 적은 txt, 또는 yaml, json 파일을 넣습니다. 여러 개를 한꺼번에 고르거나 zip으로 묶어 넣어도 되고, 폴더 이름은 __폴더/이름__으로 남습니다.")
+                Note("한 줄에 하나씩 적은 txt, 또는 yaml, json 파일을 넣습니다. 여러 개를 한꺼번에 고르거나 zip으로 묶어 넣어도 되고, 폴더 이름은 __폴더/이름__으로 남습니다. 넣은 것은 앱 안에 저장되고, 눌러서 고치거나 교체하거나 지울 수 있습니다. 같은 이름을 다시 넣으면 새것으로 바뀝니다.")
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(22.dp)) {
                     // 파일 앱마다 yaml과 json의 종류를 다르게 알려서, 종류로 거르면 안 보이는 파일이 생긴다
                     TextAction("파일 넣기", { if (vm.mayPick()) pick.launch(arrayOf("*/*")) }, Modifier.testTag("importWildcards"))
@@ -92,9 +92,13 @@ private fun WildcardEditor(vm: MainViewModel, old: String, onClose: () -> Unit) 
         saved = it
         text = it
     } }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { source ->
+        if (source != null) scope.launch { vm.wildcardText(source)?.let { text = it } }
+    }
     val lines = remember(text) { WildcardFolder.linesOf(text.orEmpty()).size }
     Column(Modifier.fillMaxSize().imePadding()) {
-        TopBar(if (old.isEmpty()) "새 와일드카드" else "와일드카드 고치기", leave, action = {
+        TopBar(if (old.isEmpty()) "새 와일드카드" else "고치기", leave, action = {
+            TextAction("파일로 교체", { if (vm.mayPick()) pick.launch(arrayOf("*/*")) }, Modifier.padding(end = 20.dp).testTag("replaceWildcard"))
             if (old.isNotEmpty()) TextAction("지우기", { removing = true }, Modifier.padding(end = 12.dp), MaterialTheme.colorScheme.error)
         })
         Column(Modifier.weight(1f).padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp)) {

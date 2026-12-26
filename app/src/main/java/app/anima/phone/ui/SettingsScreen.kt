@@ -44,7 +44,7 @@ import kotlinx.coroutines.delay
 
 /** 그림마다 바꾸지 않는 것은 만들기 화면 대신 여기에 둔다. */
 @Composable
-fun SettingsScreen(vm: MainViewModel, onWildcards: () -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onWildcards: () -> Unit, onLoras: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar("설정", onBack)
@@ -61,8 +61,12 @@ fun SettingsScreen(vm: MainViewModel, onWildcards: () -> Unit, onBack: () -> Uni
             ) { embed = it; vm.embed = it }
             RowDivider()
             SettingTitle("내 와일드카드", Modifier.padding(top = 14.dp))
-            Note("txt, yaml, json 파일을 넣거나 직접 적어 프롬프트에서 __이름__으로 불러 씁니다.")
+            Note("txt, yaml, json 파일을 앱 안에 넣거나 직접 적어 프롬프트에서 __이름__으로 불러 씁니다.")
             TextAction("와일드카드 관리", onWildcards, Modifier.testTag("openWildcards"))
+            RowDivider()
+            SettingTitle("LoRA", Modifier.padding(top = 14.dp))
+            Note("넣은 LoRA 파일은 앱 안에 복사해 둡니다. 추가, 이름 바꾸기, 교체, 삭제를 할 수 있습니다.")
+            TextAction("LoRA 관리", onLoras, Modifier.testTag("openLorasFromSettings"))
             RowDivider()
             SettingTitle("와카아카 와일드카드", Modifier.padding(top = 14.dp))
             Note("와카아카에 만들어 둔 와일드카드를 프롬프트에서 \${이름}으로 불러 씁니다. 공개된 것만 읽으므로 로그인하지 않습니다.")

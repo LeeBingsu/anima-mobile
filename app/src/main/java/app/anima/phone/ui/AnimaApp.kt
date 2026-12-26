@@ -1,6 +1,7 @@
 package app.anima.phone.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -30,13 +31,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.anima.phone.gen.GenState
 import kotlinx.coroutines.flow.collectLatest
 
-/** 만들기 → 이전 결과 → 한 장 보기, 만들기 → 라이선스 → 전문, 만들기 → 설정 → 내 와일드카드, 만들기 → 프리셋, 만들기 → 크게 쓰기 */
+/** 만들기 → 이전 결과 → 한 장 보기, 만들기 → 라이선스 → 전문, 만들기 → 설정 → 내 와일드카드, 만들기 → 프리셋, 만들기 → 크게 쓰기, 만들기나 설정 → LoRA 관리 */
 @Composable
 fun AnimaApp(vm: MainViewModel = viewModel { MainViewModel(checkNotNull(this[APPLICATION_KEY])) }) {
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showWildcards by rememberSaveable { mutableStateOf(false) }
+    var showLoras by rememberSaveable { mutableStateOf(false) }
     var showPresets by rememberSaveable { mutableStateOf(false) }
     /** 크게 쓰는 칸. 부정 프롬프트면 true, 안 쓰면 null */
     var editing by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -77,6 +79,10 @@ fun AnimaApp(vm: MainViewModel = viewModel { MainViewModel(checkNotNull(this[APP
         vm.messages.collectLatest { snackbar.showSnackbar(it) } // 새 알림이 오면 앞의 것은 바로 내린다
     }
     // 앱을 벗어나면 그리다 종료될 수 있으니, 첫 번째 뒤로 가기는 알리기만 하고 그 글이 떠 있는 동안 또 누르면 내보낸다.
+    // 안드로이드의 기본 뒤로 가기는 앱을 뒤로 보내기만 해서, 다시 열면 나갈 때의 화면이 그대로 나온다. 여기서는 완전히 닫는다.
+    val activity = LocalActivity.current
+    val copying by vm.copyingLora.collectAsStateWithLifecycle() // 닫으면 복사가 끊긴다
+    BackHandler(!generating && !copying) { activity?.finish() }
     val warned = snackbar.currentSnackbarData?.visuals?.message == MainViewModel.LEAVE_WARNING
     BackHandler(generating && !warned, vm::warnLeaving)
     val adding by vm.adding.collectAsStateWithLifecycle()
@@ -87,6 +93,7 @@ fun AnimaApp(vm: MainViewModel = viewModel { MainViewModel(checkNotNull(this[APP
     BackHandler(showLicenses, leaveLicense)
     BackHandler(showSettings) { showSettings = false }
     BackHandler(showPresets) { showPresets = false }
+    BackHandler(showLoras) { showLoras = false }
     BackHandler(editing != null && !showSettings) { editing = null }
     // 와일드카드 화면의 뒤로 가기는 그 화면이 받는다(고치던 것을 먼저 닫는다)
 
@@ -98,8 +105,9 @@ fun AnimaApp(vm: MainViewModel = viewModel { MainViewModel(checkNotNull(this[APP
                     onBack = closeDetail, onReuse = { openId = null; closeHistory() },
                 )
                 showLicenses -> LicenseScreens(vm, licenseFile, onOpen = { licenseFile = it }, onBack = leaveLicense)
+                showLoras -> LoraScreen(vm) { showLoras = false }
                 showWildcards -> WildcardFilesScreen(vm) { showWildcards = false }
-                showSettings -> SettingsScreen(vm, onWildcards = { showWildcards = true }) { showSettings = false }
+                showSettings -> SettingsScreen(vm, onWildcards = { showWildcards = true }, onLoras = { showLoras = true }) { showSettings = false }
                 showPresets -> PresetScreen(vm) { showPresets = false }
                 editing != null -> EditorScreen(vm, editing == true, onSettings = { showSettings = true }) { editing = null }
                 grid != null -> HistoryScreen(
@@ -108,7 +116,7 @@ fun AnimaApp(vm: MainViewModel = viewModel { MainViewModel(checkNotNull(this[APP
                 else -> MainScreen(
                     vm, onHistory = { showHistory = true }, onSettings = { showSettings = true }, onLicenses = { showLicenses = true },
                     onPresets = { showPresets = true }, onEdit = { editing = it },
-                    onOpen = { openId = it.id },
+                    onLoras = { showLoras = true }, onOpen = { openId = it.id },
                 )
             }
             // 아래 생성 단추를 가리지 않는 높이

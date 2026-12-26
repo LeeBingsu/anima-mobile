@@ -22,6 +22,16 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("suggestTags", true)
         set(value) = prefs.edit { putBoolean("suggestTags", value) }
 
+    /** 화면을 마지막으로 떠난 때. 처음에는 지금이라, 전에 만든 결과는 본 것으로 친다 */
+    var seenAt: Long
+        get() = prefs.getLong("seenAt", System.currentTimeMillis())
+        set(value) = prefs.edit { putLong("seenAt", value) }
+
+    /** 이때까지 만든 결과는 만들기 화면에 보이지 않는다(이전 결과에는 있다) */
+    var hideBefore: Long
+        get() = prefs.getLong("hideBefore", 0)
+        set(value) = prefs.edit { putLong("hideBefore", value) }
+
     /** 앱 밖으로 내보내는 png에 프롬프트와 설정을 적는다. 받은 사람도 읽을 수 있어 처음에는 꺼 둔다 */
     var embed: Boolean
         get() = prefs.getBoolean("embed", false)

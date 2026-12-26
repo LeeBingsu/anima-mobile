@@ -132,7 +132,7 @@ private fun PresetRow(
 
 /** [first]가 null이면 이름만 고친다. */
 @Composable
-private fun PresetForm(title: String, oldName: String, first: Set<PresetPart>?, onSave: (String, Set<PresetPart>) -> Unit, onClose: () -> Unit) {
+fun PresetForm(title: String, oldName: String, first: Set<PresetPart>?, onSave: (String, Set<PresetPart>) -> Unit, onClose: () -> Unit) {
     var name by remember { mutableStateOf(oldName) }
     var parts by remember { mutableStateOf(first.orEmpty()) }
     val ready = name.isNotBlank() && (first == null || parts.isNotEmpty())

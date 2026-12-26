@@ -14,6 +14,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) app.openFresh() // 돌리거나 시스템이 잠시 내렸다 되살린 것이면 보던 것을 그대로 둔다
         enableEdgeToEdge()
         setContent { AnimaTheme { AnimaApp() } }
     }
@@ -25,7 +26,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        app.inForeground = false
+        app.leaveScreen()
         super.onStop()
     }
 }
