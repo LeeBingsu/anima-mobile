@@ -136,7 +136,7 @@ class DownloadTest : AppTest() {
     @Test fun `와이파이로 받다가 모바일 데이터로 넘어가면 멈추고 다시 묻는다`() {
         open(FakeScenario.MODEL_MISSING)
         press()
-        settle(10_000)
+        settle(5000) // 파일 하나가 막 끝난 때(13초쯤)에 멈추면 "이어 받기"가 아니라 "모델 받기"로 보인다
         connect(app, Connection.NONE)
         settle(3000)
         assertNotNull("잠깐 끊긴 것은 백엔드에 맡긴다", running)
