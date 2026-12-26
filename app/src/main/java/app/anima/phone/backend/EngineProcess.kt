@@ -31,7 +31,7 @@ internal class EngineProcess(libs: File, models: File, work: File, job: File, pr
             } catch (_: IOException) {
                 // 강제로 끝낼 때 스트림이 먼저 닫힌다
             }
-            log("exit ${process.waitFor()}")
+            "exit ${process.waitFor()}".let { log(it); lines.trySend(it) }
             lines.close()
         }
     }

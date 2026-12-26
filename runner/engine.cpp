@@ -27,7 +27,15 @@ static S slurp(S p) { std::ifstream f(p, std::ios::binary); return S(std::istrea
 static void spit(S p, S t) { wr(p, t.data(), t.size()); }
 static void prog(const char* st, int i, int n) { check(); say("@p %s %d %d", st, i, n); }
 struct Timer { const char* n; clk::time_point t = clk::now(); ~Timer() { say("@t %s %.0f", n, ms(t)); } };
-static void await(int op) { for (;;) { timespec ts; clock_gettime(CLOCK_REALTIME, &ts); ts.tv_sec += 1; if (!sem_timedwait(&s->done, &ts)) break; for (auto& p : pid) { int st; if (waitpid(p, &st, WNOHANG) == p) { p = 0; fatal(op == LOAD ? "LOW_MEMORY" : "INTERNAL", op == LOAD ? "모델을 올리다가 엔진이 종료됐습니다." : "그리는 중에 엔진이 종료됐습니다."); } } } if (s->fail) fatal(op == LOAD || s->fail == 2 ? "LOW_MEMORY" : "INTERNAL", op == LOAD || s->fail == 2 ? "모델을 NPU에 올리지 못했습니다." : "NPU 계산이 실패했습니다."); }
+// 램이 정말 모자랐을 때만 LOW_MEMORY로 알린다. 나머지는 NPU나 파일 문제라 앱을 닫아도 풀리지 않는다
+[[noreturn]] static void lost(int op, bool killed, S why) { long l = std::min(low.load(), avail()); fatal(killed || l < 600 ? "LOW_MEMORY" : "INTERNAL", why + (op == LOAD ? " [모델 올리기" : " [계산") + ", 남은 램 최저 " + std::to_string(l) + "MB]"); }
+static void await(int op) {
+  for (;;) {
+    timespec ts; clock_gettime(CLOCK_REALTIME, &ts); ts.tv_sec += 1; if (!sem_timedwait(&s->done, &ts)) break;
+    for (auto& p : pid) { int st; if (p > 0 && waitpid(p, &st, WNOHANG) == p) { p = 0; const bool sig = WIFSIGNALED(st); const int n = sig ? WTERMSIG(st) : WEXITSTATUS(st); lost(op, sig && n == SIGKILL, S("NPU 프로세스가 종료됐습니다(") + (sig ? "신호 " : "코드 ") + std::to_string(n) + ")."); } }
+  }
+  if (s->fail) lost(s->fail == 2 ? LOAD : op, false, op == LOAD || s->fail == 2 ? "모델을 NPU에 올리지 못했습니다." : "NPU 계산이 실패했습니다.");
+}
 // 그래프를 바꿔 올리는 중이면 npu를 쥐지 않고 기다린다: 그 사이 취소하면 다음 계산을 시작하지 않고 끝난다. 작업 프로세스가 죽었으면 6초 뒤 call이 알아챈다
 static void ready(int i) { for (int k = 0; k < 1200 && s->busy[i] && !s->fail; k++) { check(); usleep(5000); } }
 static double call(int i, int op) { ready(i); std::lock_guard<std::mutex> k(npu); check(); s->op = op; sem_post(&s->go[i]); await(op); return s->t[i]; }

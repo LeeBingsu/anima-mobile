@@ -102,11 +102,18 @@ class NpuBackend(private val context: Context) : AnimaBackend {
             val e = withContext(Dispatchers.IO) { EngineProcess(libs, store.dir, work, job) { Log.i(TAG, it) }.also { engine = it } }
             val timings = linkedMapOf<Stage, Long>()
             var cut = false
+            val notes = ArrayDeque<String>() // 실패하면 화면에 보일 엔진의 마지막 기록
+            fun why(text: String) = (listOf(text) + notes).joinToString("\n")
             while (true) {
                 val line = try {
                     withTimeoutOrNull(SILENCE_MILLIS) { e.lines.receive() } ?: throw Failure(ErrorCode.INTERNAL, "엔진이 응답하지 않아 멈췄습니다.")
                 } catch (_: ClosedReceiveChannelException) {
-                    throw Failure(ErrorCode.LOW_MEMORY, "그리는 중에 엔진이 종료됐습니다.")
+                    val killed = notes.lastOrNull() == "exit 137" // 시스템이 램을 비우려고 종료했다
+                    throw Failure(if (killed) ErrorCode.LOW_MEMORY else ErrorCode.INTERNAL, why("엔진이 도중에 종료됐습니다."))
+                }
+                if (!line.startsWith("@")) {
+                    if (notes.size == NOTES) notes.removeFirst()
+                    notes.addLast(line.take(300))
                 }
                 val word = line.split(' ', limit = 4)
                 when (word[0]) {
@@ -126,7 +133,7 @@ class NpuBackend(private val context: Context) : AnimaBackend {
                     }
                     "@cut" -> cut = true
                     "@t" -> timings.merge(Stage.valueOf(word[1]), word[2].toLong(), Long::plus)
-                    "@fail" -> throw Failure(ErrorCode.valueOf(word[1]), line.substringAfter("${word[1]} "))
+                    "@fail" -> throw Failure(ErrorCode.valueOf(word[1]), why(line.substringAfter("${word[1]} ")))
                     "@done" -> {
                         emit(GenEvent.Done(withContext(Dispatchers.IO) { readImage(req.size) }, req.seed, timings, cut))
                         return@flow
@@ -351,6 +358,7 @@ class NpuBackend(private val context: Context) : AnimaBackend {
         const val MAX_SIDE = 4096
 
         /** 엔진이 이만큼 아무 말이 없으면 멈춘 것으로 본다. 정상일 때 가장 긴 침묵은 글 처리다: 보통 3초지만 600토큰을 느린 코어에서 하면 59초가 걸렸다 */
+        const val NOTES = 8
         const val SILENCE_MILLIS = 120_000L
 
         /** 512² 그래프(1,024토큰) 하나로 그릴 수 있는 크기 */
