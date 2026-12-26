@@ -267,7 +267,7 @@ class AppFlowTest : AppTest() {
         waitFor("안내") { showsTag("problem") }
         screenshot(activity, "08_unsupported")
         compose.onNodeWithTag("generate").assertIsNotEnabled()
-        assertTrue(shows("스냅드래곤 8 Gen 2"))
+        assertTrue(shows("스냅드래곤 8 Elite Gen 5"))
     }
 
     @Test fun `미리보기가 나오고 끝나면 같은 자리에 결과가 들어온다`() {

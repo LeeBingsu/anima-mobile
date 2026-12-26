@@ -25,13 +25,16 @@ for l in open(old).read().split("\n"):
     if CHIP.match(f) or (d.startswith("turbo-") and d != sub) or (not d and OWN.match(f)): continue
     assert os.path.getsize(f"{models}/{p}") == int(n) and sha(f"{models}/{p}") == s, p
     rows.append(f"{s}\t{n}\t{p}")
-chip = sorted(f for f in os.listdir(npu) if CHIP.match(f))
+# 앱은 빠진 파일을 앞의 둘만 보여 준다. 껍데기, 묶음, 디코더 순서로 적는다
+chip = sorted((f for f in os.listdir(npu) if CHIP.match(f)), key=lambda f: ("puh".index(f[0]), f[:2], "1024" in f, f))
+first = []
 assert len(chip) == 10, chip
 with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as z:
     for f in chip:
         p = f if f.startswith("headn") else f"{sub}/{f}"
-        rows.append(f"{sha(f'{npu}/{f}')}\t{os.path.getsize(f'{npu}/{f}')}\t{p}\tfolder"); z.write(f"{npu}/{f}", p)
+        first.append(f"{sha(f'{npu}/{f}')}\t{os.path.getsize(f'{npu}/{f}')}\t{p}\tfolder"); z.write(f"{npu}/{f}", p)
     here = os.path.dirname(os.path.abspath(__file__))
     z.write(f"{here}/../legal/NOTICE-model.txt", "NOTICE.txt"); z.write(f"{here}/../legal/src/anima_LICENSE.md", "LICENSE-circlestone.md"); z.write(f"{here}/../legal/src/nvidia.pdf", "LICENSE-nvidia.pdf")
+rows = first + rows
 open(out, "w", newline="\n").write("\n".join(rows) + "\n")
 print(f"{len(rows)}개, zip {os.path.getsize(dst) / 2**30:.2f} GiB")

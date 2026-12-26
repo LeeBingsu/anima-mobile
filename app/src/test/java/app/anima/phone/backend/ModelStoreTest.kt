@@ -100,4 +100,31 @@ class ModelStoreTest {
         manyStore.delete("turbo-v0.2")
         assertEquals(listOf("enc.onnx", "sp8.txt", "verified.tsv"), dir.walk().filter { it.isFile }.map { it.name }.sorted().toList())
     }
+
+    private val chip = "turbo-v1.2b/u0_1024_qnn.bin" to "npu".toByteArray()
+    private val common = "enc.onnx" to "encoder".toByteArray()
+    private val split get() = ModelStore(dir, listOf(
+        ModelStore.Entry(sha(chip.second), chip.second.size.toLong(), chip.first, folderOnly = true),
+        ModelStore.Entry(sha(common.second), common.second.size.toLong(), common.first),
+    ))
+    private fun source(vararg f: Pair<String, ByteArray>) = f.associate { (p, b) -> p to ModelStore.Source(b.size.toLong()) { b.inputStream() } }
+
+    @Test fun `폴더에서만 넣는 파일을 넣으면 나머지는 받으라고 알린다`() {
+        assertEquals("0.2판이 없으면 있는 판이 처음", "turbo-v1.2b", split.first)
+        val end = runBlocking { split.import { source(chip) }.toList() }.last() as ImportEvent.Failed
+        assertTrue(end.message, end.half && "인터넷" in end.message)
+        assertEquals(listOf(common.first), split.missing().map { it.path })
+        assertEquals(ImportEvent.Done, runBlocking { split.import { source(common) }.toList() }.last())
+        assertEquals(emptyList<ModelStore.Entry>(), split.missing())
+    }
+
+    @Test fun `폴더에서만 넣는 파일이 폴더에 없으면 넣지 않는다`() {
+        val end = runBlocking { split.import { source(common) }.toList() }.last() as ImportEvent.Failed
+        assertTrue(end.message, !end.half && chip.first in end.message)
+        assertEquals(2, split.missing().size)
+    }
+
+    @Test fun `목록의 네 번째 칸을 읽는다`() {
+        assertEquals(listOf(true, false), ModelStore.parse("aa\t1\tu0\tfolder\nbb\t2\tenc.onnx\n").map { it.folderOnly })
+    }
 }

@@ -48,8 +48,8 @@ class FakeBackend(private val context: Context, private val timeScale: Float = 1
         val listed = context.assets.open("models.tsv").bufferedReader().use { ModelStore.parse(it.readText()) }
         // 목록에 없는 판은 목록의 첫 판 파일을 빌려 채운다
         val known = listed.mapNotNull { it.model }.distinct()
-        listed + (MODELS.keys - known.toSet())
-            .flatMap { id -> listed.filter { it.model == known.first() }.map { it.copy(path = "$id/${it.path.substringAfter("${known.first()}/")}") } }
+        (MODELS.keys - known.toSet())
+            .flatMap { id -> listed.filter { it.model == known.first() }.map { it.copy(path = (if (id == ModelStore.FIRST) "" else "$id/") + it.path.substringAfter('/')) } } + listed
     }
 
     /** 처음에는 [WITHOUT_MODELS]면 아무것도 없고, 아니면 첫 판만 들어 있다. 그 뒤에 넣은 것과 지운 것 */
