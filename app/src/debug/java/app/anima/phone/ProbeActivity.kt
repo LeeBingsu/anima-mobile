@@ -48,7 +48,7 @@ class ProbeActivity : Activity() {
         thread {
             try {
                 val p = ProcessBuilder(listOf("$lib/libanima_${cmd[0]}.so") + cmd.drop(1)).redirectErrorStream(true)
-                    .apply { environment()["LD_LIBRARY_PATH"] = "$lib:/vendor/lib64"; environment()["ADSP_LIBRARY_PATH"] = lib }.start()
+                    .apply { environment()["LD_LIBRARY_PATH"] = "$lib:/system/lib64:/vendor/lib64"; environment()["ADSP_LIBRARY_PATH"] = lib }.start()
                 p.inputStream.bufferedReader().forEachLine { log(it) }
                 log("exit=${p.waitFor()}")
             } catch (e: Exception) {
